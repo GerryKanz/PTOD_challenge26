@@ -1,113 +1,547 @@
-<<<<<<< HEAD
-import React, { useEffect, useRef } from 'react';
-import L from 'leaflet';
-import {MapContainer, TileLayer, GeoJSON, useMap} from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { AmbientLight, DirectionalLight, LightingEffect } from '@deck.gl/core';
+import { MapLibreOverlay } from '@deck.gl/maplibre';
+import { PolygonLayer, PathLayer, ColumnLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
 import './MapStyles.css';
 import StationDetail from './StationDetail';
 import { STATIONS, useOverpassStation, useStationCongestion, translateOdptStatus } from './hooks/useOverpassStation';
+import {
+  FILTER_CHIPS,
+  LOADOUT_MODES,
+  STATION_LANDMARKS,
+  formatFloor,
+  getFloorDepthLabel,
+  getFloorColor,
+  getElevatorStreetAccess,
+  getFacilityPaidStatus,
+  getPinSemanticClass,
+  hexToRgba,
+  rect,
+  splitEmojiLabel,
+  distToPolyline,
+  getHeadingSummary,
+  boxesOverlap,
+  buildTripData,
+  buildDetailedFloorLayout,
+  getFloorAdjustedCoords,
+  getRouteBearing,
+  metersBetween,
+} from './data/stationData';
 
-const FILTER_CHIPS = [
-  { id: 'mobility', label: '🛗♿🪜 Step-Free & Lifts' },
-  { id: 'bench', label: '🌿 Rest Oases' },
-  { id: 'locker', label: '🛅 Coin Lockers' },
-  { id: 'baby', label: '🍼 Baby Rooms' },
-];
+const DARK_VECTOR_BASEMAP = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+const FLOOR_SPACING_M = 14;
 
-const STATION_META = {
-  tokyo: {
-    westSide: '⬅ MARUNOUCHI SIDE',
-    eastSide: 'YAESU SIDE ➡',
-    lines1F: ['🛤️ Chuo Rapid (Tr 1•2)', '🛤️ Yamanote (Tr 3•6)', '🚄 Shinkansen (Tr 14•23)'],
-    exits1F: ['🚪 Marunouchi Central Exit', '🚪 Marunouchi North Exit', '🚪 Yaesu Central Exit', '🚪 Yaesu North Exit'],
-    exitsB1: ['🚪 Exit B1 (Marunouchi)', '🚪 Exit B2 (Otemachi)', '🚪 Yaesu Exit 1', '🚪 Gransta South Exit'],
-    deepLines: ['🚇 B5F Sobu Rapid (N\'EX)', '🚇 B5F Keiyo Line (Disney)']
-  },
-  shinjuku: {
-    westSide: '⬅ WEST GATE SIDE',
-    eastSide: 'EAST GATE SIDE ➡',
-    lines1F: ['🛤️ Saikyo Line (Tr 1•4)', '🛤️ Chuo Rapid (Tr 7•12)', '🛤️ Yamanote (Tr 13•16)'],
-    exits1F: ['🚪 West Ground Exit', '🚪 South Step-Free Exit', '🚪 East Central Exit', '🚪 Miraina Tower Gate'],
-    exitsB1: ['🚪 Exit B1 (Subnade)', '🚪 Exit B12 (East Metro)', '🚪 West Oedo Exit', '🚪 Marunouchi B1F Gate'],
-    deepLines: ['🚇 B5F Toei Oedo Line', '🚇 B3F Keio New Line']
-  },
-  shibuya: {
-    westSide: '⬅ HACHIKO / 109 SIDE',
-    eastSide: 'HIKARIE EAST SIDE ➡',
-    lines1F: ['🛤️ Yamanote Outer (Tr 1)', '🛤️ Yamanote Inner (Tr 2)', '🛤️ Saikyo / N\'EX (Tr 3•4)'],
-    exits1F: ['🚪 Hachiko Square Exit', '🚪 West Bus Exit', '🚪 East Hikarie Exit', '🚪 South Stream Exit'],
-    exitsB1: ['🚪 Exit A1 (109 Pass)', '🚪 Exit A8 (Hachiko B1F)', '🚪 Exit B1 (Metro)', '🚪 Exit C2 (Stream)'],
-    deepLines: ['🚇 B5F Toyoko & Fukutoshin', '🚇 B3F Den-en-toshi & Hanzomon']
-  },
-  ikebukuro: {
-    westSide: '⬅ WEST (TOBU) SIDE',
-    eastSide: 'EAST (SEIBU) SIDE ➡',
-    lines1F: ['🛤️ Saikyo Line (Tr 1•4)', '🛤️ Yamanote (Tr 5•8)', '🛤️ Seibu Surface Line'],
-    exits1F: ['🚪 West Central Exit', '🚪 Metropolitan Gate', '🚪 East Seibu Exit', '🚪 North Exit 20a'],
-    exitsB1: ['🚪 Exit C1 (West Echika)', '🚪 Exit 35 (Sunshine)', '🚪 Exit 39 (South)', '🚪 Marunouchi B1F Gate'],
-    deepLines: ['🚇 B4F Fukutoshin Line', '🚇 B2F Yurakucho Line']
-  },
-  ueno: {
-    westSide: '⬅ PARK / ZOO SIDE',
-    eastSide: 'HIROKOJI EAST SIDE ➡',
-    lines1F: ['🛤️ Yamanote (Tr 1•4)', '🛤️ Joban Line (Tr 5•9)', '🛤️ Tracks 13•17 Hall'],
-    exits1F: ['🚪 Park Gate Exit', '🚪 Hirokoji Exit', '🚪 Asakusa Exit', '🚪 Central Ground Exit'],
-    exitsB1: ['🚪 Exit 1 (Ginza Line)', '🚪 Exit 5a (Hibiya)', '🚪 Exit 7 (Keisei)', '🚪 Shinobazu B1F Exit'],
-    deepLines: ['🚇 B4F Shinkansen Deep Hall', '🚇 B2F Metro Concourse']
-  }
+const DECK_LIGHTING_EFFECT = new LightingEffect({
+  ambientLight: new AmbientLight({ color: [220, 235, 255], intensity: 1.35 }),
+  keyLight: new DirectionalLight({ color: [255, 255, 255], intensity: 1.9, direction: [-1, -2, -3] }),
+  rimLight: new DirectionalLight({ color: [120, 210, 255], intensity: 0.95, direction: [2, 1.5, -2] })
+});
+
+const DECK_MATERIAL = {
+  ambient: 0.42,
+  diffuse: 0.68,
+  shininess: 52,
+  specularColor: [180, 225, 255]
 };
 
-const formatFloor = (lvl) => {
-  if (lvl === 'ALL') return 'All Floors';
-  const n = parseFloat(lvl);
-  if (n === 0) return '1F';
-  return n > 0 ? `${n + 1}F` : `B${Math.abs(n)}F`;
-};
+export default function StationMap() {
+  const [station, setStation] = useState('tokyo');
+  const [selectedFloor, setSelectedFloor] = useState('0');
+  const [isZenMode, setIsZenMode] = useState(false);
+  const [isHeadsUp, setIsHeadsUp] = useState(false);
+  const [loadoutMode, setLoadoutMode] = useState('all'); // 'all' | 'stroller' | 'luggage' | 'wheelchair'
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [showIntelDrawer, setShowIntelDrawer] = useState(false);
+  const [activeFilters, setActiveFilters] = useState([]);
+  const [escapeActive, setEscapeActive] = useState(false);
+  const [showLabels, setShowLabels] = useState(true);
+  const [startSpot, setStartSpot] = useState(null);
+  const [targetDest, setTargetDest] = useState(null);
+  const [activeElevator, setActiveElevator] = useState(null);
+  const [ridingMessage, setRidingMessage] = useState(null);
+  const [isRidingCab, setIsRidingCab] = useState(false);
+  const [isPeekingPuck, setIsPeekingPuck] = useState(false);
+  const [peekingLandmarkId, setPeekingLandmarkId] = useState(null);
+  const [cameraTick, setCameraTick] = useState(0);
 
-const getFloorColor = (lvl) => {
-  const n = parseFloat(lvl);
-  if (n === 0) return '#10b981';
-  if (n > 0) return '#38bdf8';
-  if (n === -1) return '#f59e0b';
-  if (n === -2) return '#ea580c';
-  return '#8b5cf6';
-};
+  const mapContainerRef = useRef(null);
+  const mapRef = useRef(null);
+  const deckOverlayRef = useRef(null);
+  const baseLayersRef = useRef([]);
+  const markersRef = useRef([]);
+  const skipStartResetRef = useRef(false);
+  const peekTimerRef = useRef(null);
+  const lmPeekTimerRef = useRef(null);
 
-export default function StationMap({geojsonData, stations, onStationSelect, operator, focusStation}) {
-=======
-import React, {useState} from 'react';
-import {MapContainer, TileLayer, GeoJSON} from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
-import './MapStyles.css';
+  const { data } = useOverpassStation(station);
+  const { data: stationDetail } = useStationCongestion(station);
+  const floorsToDisplay = data?.floors || STATIONS[station].defaultFloors;
 
-export default function StationMap({geojsonData}) {
+  const triggerPuckPeek = () => {
+    if (peekTimerRef.current) clearTimeout(peekTimerRef.current);
+    setIsPeekingPuck(true);
+    peekTimerRef.current = setTimeout(() => setIsPeekingPuck(false), 3500);
+  };
 
-    // Check whether Zen Mode is enabled or not
-    const [isZenMode, setIsZenMode] = useState(false);
->>>>>>> e2ab595 (Add Zen route toggle and dark mode styling to StationMap)
-    // Centering around Tokyo Station for now
-    const tokyoStationCoords = [35.6812, 139.7671];
+  const triggerLandmarkPeek = (id) => {
+    if (lmPeekTimerRef.current) clearTimeout(lmPeekTimerRef.current);
+    setPeekingLandmarkId((prev) => (prev === id ? null : id));
+    lmPeekTimerRef.current = setTimeout(() => setPeekingLandmarkId(null), 6500);
+  };
 
-    // Function to style the GeoJSON features ie: what lines look like on the map, what steps look like or step-free paths
-    const stylePath = (feature) => {
-        // HokoNavi represents step-free paths with specific properties ie: rt_type for route type
-        const isStepFree = feature.properties.has_stairs === 0;
+  const handleSetLandmarkAsHere = (lm) => {
+    if (lmPeekTimerRef.current) clearTimeout(lmPeekTimerRef.current);
+    setStartSpot({
+      name: `${lm.icon} ${lm.ja} (${lm.label})`,
+      coords: lm.coords,
+      isPaid: !!lm.isPaid
+    });
+    setPeekingLandmarkId(null);
+    triggerPuckPeek();
+  };
 
-        if (isZenMode) {
-      return {
-        color: isStepFree ? '#00ffff' : '#333333', // Neon cyan for safe, dark gray for stairs
-        weight: isStepFree ? 6 : 2,
-        opacity: isStepFree ? 1 : 0.2,
-        className: isStepFree ? 'glowing-path' : ''
-      };
-    } else {
-      // Standard daylight colors
-      return {
-      color: isStepFree ? '#3b82f6' : '#ef4444', // Blue for good, Red for stairs
-      weight: 5,
-      opacity: 0.7,
+  useEffect(() => {
+    return () => {
+      if (peekTimerRef.current) clearTimeout(peekTimerRef.current);
+      if (lmPeekTimerRef.current) clearTimeout(lmPeekTimerRef.current);
     };
-   }
+  }, []);
+
+  const { sideSigns, exitBadges, pointFacilities, roomLabels, floorChecklist } = useMemo(() => {
+    const stationInfo = STATIONS[station];
+    const { rooms: builtRooms, sideSigns: builtSides, exitBadges: builtExits } = buildDetailedFloorLayout(
+      stationInfo.coords,
+      selectedFloor,
+      station
+    );
+
+    const labels = builtRooms
+      .filter((r) => !r.isSlab && !r.hideLabel && r.name)
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        isPaid: r.isPaid,
+        coords: [
+          (r.corners[0][0] + r.corners[2][0]) / 2,
+          r.labelLatOffset ? STATIONS[station].coords[0] + r.labelLatOffset : (r.corners[0][1] + r.corners[2][1]) / 2
+        ],
+        color: r.fillColor
+      }));
+
+    if (!data) {
+      return {
+        sideSigns: builtSides, exitBadges: builtExits,
+        pointFacilities: [], roomLabels: labels, floorChecklist: []
+      };
+    }
+
+    const matchFloor = (f) => selectedFloor === 'ALL' || f.properties.levels.includes(selectedFloor);
+    const matchCategory = (f) =>
+      activeFilters.length === 0 ||
+      f.properties.sonarType === 'crowded' ||
+      activeFilters.includes(f.properties.category);
+
+    const pts = data.features
+      .filter((f) => f.geometry.type === 'Point' && matchFloor(f) && matchCategory(f))
+      .map((f) => ({
+        ...f,
+        properties: {
+          ...f.properties,
+          isPaidZone: getFacilityPaidStatus(f)
+        },
+        geometry: {
+          ...f.geometry,
+          coordinates: getFloorAdjustedCoords(f, selectedFloor, stationInfo.coords)
+        }
+      }));
+
+    const checklist = pts.filter((f) => f.properties.isFacility);
+
+    return {
+      sideSigns: builtSides, exitBadges: builtExits,
+      pointFacilities: pts, roomLabels: labels, floorChecklist: checklist
+    };
+  }, [data, station, selectedFloor, activeFilters]);
+
+  // 3D Multi-Level Stack + Elevator Collars + Wide Gate Notches + Platform Car Numbers
+  const {
+    deckPolygons,
+    deckOsmCorridors,
+    deckTracks,
+    deckGatePaths,
+    deckWideGateNotches,
+    deckElevatorShafts,
+    deckElevatorCollars,
+    deckCarLabels,
+    activeFloorUsesOsm
+  } = useMemo(() => {
+    const stationInfo = STATIONS[station];
+    const isAllMode = selectedFloor === 'ALL';
+    const numericFloors = floorsToDisplay.map((f) => parseFloat(f));
+    const midFloor = (Math.max(...numericFloors) + Math.min(...numericFloors)) / 2;
+    const focusFloor = isAllMode ? midFloor : parseFloat(selectedFloor);
+
+    const osmRooms = data?.osmRooms || [];
+    const osmCorridors = data?.osmCorridors || [];
+
+    const polygons = [];
+    const corridors3d = [];
+    const tracks = [];
+    const gates = [];
+    const wideNotches = [];
+    const carLabels = [];
+    let currentFloorOsm = false;
+
+    const activeFloorElevators = (data?.features || [])
+      .filter((f) => f.geometry.type === 'Point' && f.properties.isElevator && (isAllMode || f.properties.levels.includes(selectedFloor)))
+      .map((f) => f.geometry.coordinates);
+
+    floorsToDisplay.forEach((lvl) => {
+      const floorNum = parseFloat(lvl);
+      const isActive = isAllMode || lvl === selectedFloor;
+      const isAdjacent = !isAllMode && Math.abs(floorNum - focusFloor) === 1;
+      if (!isActive && !isAdjacent) return;
+
+      const zBase = (floorNum - focusFloor) * FLOOR_SPACING_M;
+      const floorOsmRooms = osmRooms.filter((r) => r.levels.includes(lvl));
+      const floorOsmPaths = osmCorridors.filter((c) => c.levels.includes(lvl));
+      const useRealOsm = floorOsmRooms.length >= 2 || (floorOsmRooms.length >= 1 && floorOsmPaths.length >= 2);
+
+      if (lvl === selectedFloor && useRealOsm) currentFloorOsm = true;
+
+      if (useRealOsm) {
+        floorOsmRooms.forEach((room) => {
+          const isZenCalmZone = room.isCorridor;
+          let fillRgba;
+          let lineRgba;
+
+          if (!isActive) {
+            fillRgba = hexToRgba(room.fillColor, 34);
+            lineRgba = hexToRgba(getFloorColor(lvl), 70);
+          } else if (isAllMode) {
+            fillRgba = hexToRgba(room.fillColor, 185);
+            lineRgba = hexToRgba(getFloorColor(lvl), 210);
+          } else if (isZenMode && !isZenCalmZone) {
+            fillRgba = hexToRgba('#131d2f', 120);
+            lineRgba = hexToRgba('#1e293b', 160);
+          } else {
+            fillRgba = hexToRgba(room.fillColor, room.isPlatform ? 228 : 205);
+            const strokeHex = isZenMode && isZenCalmZone ? '#22d3ee' : room.stroke;
+            lineRgba = hexToRgba(strokeHex, 255);
+          }
+
+          polygons.push({
+            ...room,
+            floorLvl: lvl,
+            isSlab: false,
+            isGhost: !isActive,
+            zBase,
+            heightMeters: room.heightMeters,
+            fillRgba,
+            lineRgba,
+            polygon3d: room.corners.map(([lon, lat]) => [lon, lat, zBase])
+          });
+
+          if (isActive && !isAllMode && room.isPlatform && room.corners.length >= 4) {
+            const lons = room.corners.map((p) => p[0]);
+            const lats = room.corners.map((p) => p[1]);
+            const minLon = Math.min(...lons);
+            const maxLon = Math.max(...lons);
+            const minLat = Math.min(...lats);
+            const maxLat = Math.max(...lats);
+            const spanLon = maxLon - minLon;
+            const spanLat = maxLat - minLat;
+            if (Math.max(spanLon, spanLat) > 0.00045) {
+              const isNS = spanLat >= spanLon;
+              const carSlots = [
+                { num: 1, t: 0.16 },
+                { num: 4, t: 0.42 },
+                { num: 7, t: 0.66 },
+                { num: 10, t: 0.86 }
+              ];
+              let bestIdx = 1;
+              let bestDist = Infinity;
+              const slotCoords = carSlots.map((slot, idx) => {
+                const cLon = isNS ? (minLon + maxLon) / 2 : minLon + spanLon * slot.t;
+                const cLat = isNS ? minLat + spanLat * slot.t : (minLat + maxLat) / 2;
+                activeFloorElevators.forEach(([eLon, eLat]) => {
+                  const d = Math.hypot(cLon - eLon, cLat - eLat);
+                  if (d < bestDist) {
+                    bestDist = d;
+                    bestIdx = idx;
+                  }
+                });
+                return [cLon, cLat];
+              });
+
+              carSlots.forEach((slot, idx) => {
+                const isNearLift = idx === bestIdx;
+                carLabels.push({
+                  id: `osm-car-${room.id}-${slot.num}`,
+                  text: isNearLift ? `CAR ${slot.num} ★ LIFT` : `CAR ${slot.num}`,
+                  position: [slotCoords[idx][0], slotCoords[idx][1], zBase + room.heightMeters + 1.2],
+                  isNearLift
+                });
+              });
+            }
+          }
+        });
+
+        floorOsmPaths.forEach((corr) => {
+          corridors3d.push({
+            id: `${lvl}-${corr.id}`,
+            name: corr.name,
+            isGhost: !isActive,
+            path: corr.path.map(([lon, lat]) => [lon, lat, zBase + 1.1]),
+            color: !isActive
+              ? hexToRgba(getFloorColor(lvl), 65)
+              : isZenMode
+              ? [34, 211, 238, 225]
+              : [148, 163, 184, 210]
+          });
+        });
+      } else {
+        const layout = buildDetailedFloorLayout(stationInfo.coords, lvl, station);
+
+        layout.rooms.forEach((room) => {
+          const isZenCalmZone =
+            room.isCorridor ||
+            /oasis|lounge|terrace|rest|silver-bell|south-bridge/i.test(room.id);
+
+          const heightMeters = room.isSlab ? 0.6 : Math.max(2.2, room.heightPx * 0.24);
+          const zElev = room.isSlab ? zBase - 0.7 : zBase;
+
+          let fillRgba;
+          let lineRgba;
+
+          if (!isActive) {
+            fillRgba = hexToRgba(room.isSlab ? '#1e293b' : room.fillColor, room.isSlab ? 22 : 34);
+            lineRgba = hexToRgba(getFloorColor(lvl), 70);
+          } else if (isAllMode) {
+            fillRgba = hexToRgba(room.isSlab ? '#0f172a' : room.fillColor, room.isSlab ? 75 : 190);
+            lineRgba = hexToRgba(getFloorColor(lvl), 200);
+          } else if (isZenMode && !isZenCalmZone) {
+            fillRgba = hexToRgba(room.isSlab ? '#0b1220' : '#131d2f', room.isSlab ? 130 : 115);
+            lineRgba = hexToRgba('#1e293b', 150);
+          } else {
+            fillRgba = hexToRgba(room.fillColor, room.isSlab ? 125 : room.isCorridor ? 210 : 230);
+            const strokeHex = isZenMode && isZenCalmZone ? '#22d3ee' : (room.isPaid ? '#f472b6' : room.stroke);
+            lineRgba = hexToRgba(strokeHex, 255);
+          }
+
+          polygons.push({
+            ...room,
+            floorLvl: lvl,
+            isGhost: !isActive,
+            zBase: zElev,
+            heightMeters,
+            fillRgba,
+            lineRgba,
+            polygon3d: room.corners.map(([lon, lat]) => [lon, lat, zElev])
+          });
+
+          if (isActive && !isZenMode && room.isTrack) {
+            const c = room.corners;
+            const zTrack = zBase + heightMeters + 0.25;
+            const path = room.isTrack === 'NS'
+              ? [[(c[0][0] + c[1][0]) / 2, c[0][1], zTrack], [(c[2][0] + c[3][0]) / 2, c[2][1], zTrack]]
+              : [[c[0][0], (c[0][1] + c[3][1]) / 2, zTrack], [c[1][0], (c[1][1] + c[2][1]) / 2, zTrack]];
+            tracks.push({ id: `${lvl}-${room.id}-track`, path });
+          }
+
+          if (isActive && !isAllMode && room.isTrack) {
+            const c = room.corners;
+            const minLon = Math.min(c[0][0], c[2][0]);
+            const maxLon = Math.max(c[0][0], c[2][0]);
+            const minLat = Math.min(c[0][1], c[2][1]);
+            const maxLat = Math.max(c[0][1], c[2][1]);
+            const midLon = (minLon + maxLon) / 2;
+            const midLat = (minLat + maxLat) / 2;
+            const carSlots = [
+              { num: 1, t: 0.14 },
+              { num: 4, t: 0.42 },
+              { num: 7, t: 0.68 },
+              { num: 10, t: 0.88 }
+            ];
+
+            let bestIdx = 1;
+            let bestDist = Infinity;
+            const slotCoords = carSlots.map((slot, idx) => {
+              const pLon = room.isTrack === 'NS' ? midLon : minLon + (maxLon - minLon) * slot.t;
+              const pLat = room.isTrack === 'NS' ? minLat + (maxLat - minLat) * slot.t : midLat;
+              activeFloorElevators.forEach(([eLon, eLat]) => {
+                const d = Math.hypot(pLon - eLon, pLat - eLat);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestIdx = idx;
+                }
+              });
+              return [pLon, pLat];
+            });
+
+            carSlots.forEach((slot, idx) => {
+              const isNearLift = idx === bestIdx;
+              carLabels.push({
+                id: `bp-car-${lvl}-${room.id}-${slot.num}`,
+                text: isNearLift ? `CAR ${slot.num} ★ LIFT` : `CAR ${slot.num}`,
+                position: [slotCoords[idx][0], slotCoords[idx][1], zBase + heightMeters + 1.1],
+                isNearLift
+              });
+            });
+          }
+        });
+
+        if (isActive) {
+          layout.gateBarriers.forEach((seg, idx) => {
+            gates.push({
+              id: `${lvl}-gate-${idx}`,
+              path: seg.map(([lon, lat]) => [lon, lat, zBase + 3.2])
+            });
+            const midLon = (seg[0][0] + seg[1][0]) / 2;
+            const midLat = (seg[0][1] + seg[1][1]) / 2;
+            wideNotches.push({
+              id: `${lvl}-wide-notch-${idx}`,
+              position: [midLon, midLat, zBase + 4.0]
+            });
+          });
+        }
+      }
+    });
+
+    const shafts = [];
+    const collars = [];
+    if (data?.features) {
+      data.features
+        .filter((f) => f.geometry.type === 'Point' && f.properties.isElevator)
+        .slice(0, 8)
+        .forEach((elev) => {
+          const lvls = (elev.properties.levels || [])
+            .map((l) => parseFloat(l))
+            .filter((n) => !Number.isNaN(n));
+          if (lvls.length < 2) return;
+          const minL = Math.min(...lvls);
+          const maxL = Math.max(...lvls);
+          const zBottom = (minL - focusFloor) * FLOOR_SPACING_M;
+          const zTop = (maxL - focusFloor) * FLOOR_SPACING_M + 4;
+          const [lon, lat] = elev.geometry.coordinates;
+          shafts.push({
+            id: elev.properties.id,
+            name: elev.properties.name,
+            position: [lon, lat, zBottom],
+            elevation: Math.max(6, zTop - zBottom)
+          });
+
+          const servesActive = !isAllMode && elev.properties.levels.includes(selectedFloor);
+          if (servesActive) {
+            const access = getElevatorStreetAccess(elev.properties.levels);
+            collars.push({
+              id: `collar-${elev.properties.id}`,
+              position: [lon, lat, 0.8],
+              isDirect: access.isDirect
+            });
+          }
+        });
+    }
+
+    return {
+      deckPolygons: polygons,
+      deckOsmCorridors: corridors3d,
+      deckTracks: tracks,
+      deckGatePaths: gates,
+      deckWideGateNotches: wideNotches,
+      deckElevatorShafts: shafts,
+      deckElevatorCollars: collars,
+      deckCarLabels: carLabels,
+      activeFloorUsesOsm: currentFloorOsm || (isAllMode && osmRooms.length > 0)
+    };
+  }, [station, selectedFloor, floorsToDisplay, isZenMode, data]);
+
+  useEffect(() => {
+    if (skipStartResetRef.current) {
+      skipStartResetRef.current = false;
+      return;
+    }
+    const [lat, lon] = STATIONS[station].coords;
+    setStartSpot({
+      name: `${formatFloor(selectedFloor)} Main Gate`,
+      coords: [lon - 0.0012, lat + 0.00065],
+      isPaid: false
+    });
+    setIsPeekingPuck(false);
+    setPeekingLandmarkId(null);
+  }, [station, selectedFloor]);
+
+  useEffect(() => {
+    if (activeFilters.length > 0) {
+      const firstMatch = pointFacilities.find((f) => f.properties.isFacility && activeFilters.includes(f.properties.category));
+      if (firstMatch) {
+        setTargetDest({
+          name: firstMatch.properties.name,
+          icon: firstMatch.properties.icon,
+          coords: firstMatch.geometry.coordinates,
+          isPaid: firstMatch.properties.isPaidZone,
+          isElevator: !!firstMatch.properties.isElevator,
+          levels: firstMatch.properties.levels
+        });
+      }
+    } else if (!escapeActive && !activeElevator) {
+      setTargetDest(null);
+    }
+  }, [activeFilters, pointFacilities, escapeActive, activeElevator]);
+
+  const handleRideElevator = (targetLvl, elev) => {
+    const fromFloor = formatFloor(selectedFloor);
+    const toFloor = formatFloor(targetLvl);
+    setRidingMessage(`🛗 Riding Lift: ${fromFloor} ➔ ${toFloor}...`);
+    setIsRidingCab(true);
+
+    if (mapRef.current) {
+      mapRef.current.easeTo({ pitch: 38, zoom: 17.8, duration: 350 });
+    }
+
+    setTimeout(() => {
+      skipStartResetRef.current = true;
+      setSelectedFloor(targetLvl);
+      setStartSpot({
+        name: `${toFloor} Lift Doors`,
+        coords: elev.coords,
+        isPaid: elev.isPaid ?? true
+      });
+      setActiveElevator(null);
+      setIsPeekingPuck(false);
+      setPeekingLandmarkId(null);
+
+      if (data) {
+        const stationCoords = STATIONS[station].coords;
+        const nextFloorFacilities = data.features
+          .filter((f) => f.geometry.type === 'Point' && f.properties.isFacility && !f.properties.isElevator && f.properties.levels.includes(targetLvl))
+          .map((f) => ({
+            ...f,
+            geometry: { ...f.geometry, coordinates: getFloorAdjustedCoords(f, targetLvl, stationCoords) }
+          }));
+        const preferred = nextFloorFacilities.find((f) => activeFilters.includes(f.properties.category)) || nextFloorFacilities[0];
+        if (preferred) {
+          setTargetDest({
+            name: preferred.properties.name,
+            icon: preferred.properties.icon || '🌿',
+            coords: preferred.geometry.coordinates,
+            isPaid: getFacilityPaidStatus(preferred)
+          });
+        }
+      }
+    }, 350);
+
+    setTimeout(() => {
+      setIsRidingCab(false);
+      setRidingMessage(null);
+    }, 900);
+  };
+
+  const toggleFilter = (id) => {
+    setActiveFilters((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
   const getBreathabilityDot = (lvl) => {
@@ -119,7 +553,7 @@ export default function StationMap({geojsonData}) {
     return '🟢';
   };
 
-  // Initialize 3D Camera (dragPan locked so icons never slide out of place/stay locked in)
+  // Initialize MapLibre + deck.gl 3D Overlay
   useEffect(() => {
     const triggerRedraw = () => setCameraTick((t) => t + 1);
 
@@ -127,16 +561,25 @@ export default function StationMap({geojsonData}) {
       const [lat, lon] = STATIONS.tokyo.coords;
       const map = new maplibregl.Map({
         container: mapContainerRef.current,
-        style: { version: 8, sources: {}, layers: [] },
+        style: DARK_VECTOR_BASEMAP,
         center: [lon, lat],
-        zoom: 17.35,
+        zoom: 17.25,
         pitch: 56,
         bearing: -12,
-        dragPan: false,
+        dragPan: true,
         antialias: true
       });
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+      const overlay = new MapLibreOverlay({
+        interleaved: false,
+        effects: [DECK_LIGHTING_EFFECT],
+        layers: []
+      });
+      map.addControl(overlay);
+
       mapRef.current = map;
+      deckOverlayRef.current = overlay;
     }
 
     const map = mapRef.current;
@@ -154,98 +597,435 @@ export default function StationMap({geojsonData}) {
     };
   }, []);
 
-  // Smoothly Rotate on Floor or Station Switch
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const [lat, lon] = STATIONS[station].coords;
-    const floorBearing = selectedFloor === 'ALL' ? 0 : parseFloat(selectedFloor) * 16 - 12;
+    const isAll = selectedFloor === 'ALL';
+    const floorBearing = isAll ? -28 : parseFloat(selectedFloor) * 16 - 12;
     map.easeTo({
       center: [lon, lat],
-      zoom: 17.35,
-      pitch: 56,
+      zoom: isAll ? 16.85 : 17.25,
+      pitch: isAll ? 62 : 56,
       bearing: floorBearing,
       duration: 750
     });
   }, [station, selectedFloor]);
 
-  // Render Locked Markers, Paid/Free Badges, "YOU" Puck & Clickable Amenities
+  // Tap ANYWHERE on the map to move your blue puck
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    markersRef.current.forEach(m => m.remove());
-    markersRef.current = [];
-    const fillColor = getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor);
+    const handleMapClick = (e) => {
+      if (e.originalEvent?.target?.closest?.('.maplibregl-marker, .landmark-icon-chip, .landmark-dodged-pill, .room-dodged-pill, .edge-magnet-pill')) {
+        return;
+      }
 
-    // "📍 YOU" Location Puck at User's Tapped Starting Point
-    if (startSpot) {
-      const puckEl = document.createElement('div');
-      puckEl.innerHTML = `
-        <div style="display:flex; flex-direction:column; align-items:center; pointer-events:none;">
-          <div style="background:#2563eb; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:999px; border:1.5px solid #fff; margin-bottom:3px; white-space:nowrap; box-shadow:0 4px 10px rgba(0,0,0,0.6);">
-            📍 YOU (${startSpot.isPaid ? '🎟️ Paid Zone' : '🆓 Free Zone'})
-          </div>
-          <div class="you-are-here-puck"></div>
-        </div>
-      `;
-      const m = new maplibregl.Marker({ element: puckEl, draggable: false }).setLngLat(startSpot.coords).addTo(map);
-      markersRef.current.push(m);
+      const tappedCoords = [e.lngLat.lng, e.lngLat.lat];
+
+      let picked = null;
+      try {
+        picked = deckOverlayRef.current?.pickObject({
+          x: e.point.x,
+          y: e.point.y,
+          radius: 4
+        })?.object;
+      } catch {
+        picked = null;
+      }
+
+      if (picked && !picked.isGhost && !picked.isSlab && picked.name) {
+        setStartSpot({
+          name: picked.name,
+          coords: tappedCoords,
+          isPaid: !!picked.isPaid
+        });
+      } else {
+        setStartSpot({
+          name: `${formatFloor(selectedFloor)} Concourse`,
+          coords: tappedCoords,
+          isPaid: false
+        });
+      }
+
+      triggerPuckPeek();
+    };
+
+    map.on('click', handleMapClick);
+    return () => {
+      map.off('click', handleMapClick);
+    };
+  }, [selectedFloor]);
+
+  // Smart Direct-Hop Route + True-Path Landmark Filter + Ambient Floor Landmarks
+  const { activeRoutePoints, icGateCrossCoord, routeBreadcrumbs, floorLandmarksGeo, headingSummary } = useMemo(() => {
+    const [stLat, stLon] = STATIONS[station].coords;
+    const floorKey = selectedFloor === 'ALL' ? '0' : selectedFloor;
+    const allFloorLandmarks = (STATION_LANDMARKS[station]?.[floorKey] || []).map((lm) => ({
+      ...lm,
+      ...splitEmojiLabel(lm.name),
+      coords: [stLon + lm.offset[0], stLat + lm.offset[1]]
+    }));
+
+    if (!startSpot || !targetDest) {
+      return {
+        activeRoutePoints: null,
+        icGateCrossCoord: null,
+        routeBreadcrumbs: [],
+        floorLandmarksGeo: allFloorLandmarks,
+        headingSummary: null
+      };
     }
 
-    if (showLabels) {
-      sideSigns.forEach((side) => {
-        const el = document.createElement('div');
-        el.style.cssText = `background:${side.bg}; color:#ffffff; border:2px solid ${side.border}; padding:5px 12px; border-radius:999px; font-size:11px; font-weight:900; white-space:nowrap; pointer-events:none; box-shadow:0 6px 16px rgba(0,0,0,0.75);`;
-        el.innerText = side.text;
-        const m = new maplibregl.Marker({ element: el }).setLngLat(side.coords).addTo(map);
-        markersRef.current.push(m);
+    const [sLon, sLat] = startSpot.coords;
+    const [tLon, tLat] = targetDest.coords;
+    const directDist = Math.hypot(tLon - sLon, tLat - sLat);
+
+    let pts;
+    let gateCoord = null;
+    const crossesGate = startSpot.isPaid !== targetDest.isPaid;
+
+    if (directDist < 0.00072) {
+      pts = [
+        [sLon, sLat],
+        [tLon, sLat],
+        [tLon, tLat]
+      ];
+      if (crossesGate) gateCoord = [(sLon + tLon) / 2, sLat];
+    } else {
+      const safeCorridorLat = (sLat + tLat) / 2 >= stLat ? stLat + 0.00068 : stLat - 0.00068;
+      pts = [
+        [sLon, sLat],
+        [sLon, safeCorridorLat],
+        [tLon, safeCorridorLat],
+        [tLon, tLat]
+      ];
+      if (crossesGate) gateCoord = [(sLon + tLon) / 2, safeCorridorLat];
+    }
+
+    const dx = tLon - sLon;
+    const dy = tLat - sLat;
+    const routeLenSq = dx * dx + dy * dy || 1e-10;
+
+    const truePathLandmarks = allFloorLandmarks
+      .map((lm) => {
+        const dist = distToPolyline(lm.coords, pts);
+        const progress = ((lm.coords[0] - sLon) * dx + (lm.coords[1] - sLat) * dy) / routeLenSq;
+        return { ...lm, dist, progress };
+      })
+      .filter((lm) => lm.dist < 0.00048 && lm.progress >= -0.1 && lm.progress <= 1.15)
+      .sort((a, b) => a.progress - b.progress)
+      .slice(0, 3);
+
+    return {
+      activeRoutePoints: pts,
+      icGateCrossCoord: gateCoord,
+      routeBreadcrumbs: truePathLandmarks,
+      floorLandmarksGeo: allFloorLandmarks,
+      headingSummary: getHeadingSummary(startSpot.coords, targetDest.coords, station)
+    };
+  }, [startSpot, targetDest, station, selectedFloor]);
+
+  // Step 3: Heads-Up Auto-Rotate — rotates 3D camera so your walking path points straight UP
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isHeadsUp || !activeRoutePoints || activeRoutePoints.length < 2) return;
+
+    const origin = activeRoutePoints[0];
+    const nextTurn =
+      activeRoutePoints.find((pt) => Math.hypot(pt[0] - origin[0], pt[1] - origin[1]) > 0.00012) ||
+      activeRoutePoints[activeRoutePoints.length - 1];
+
+    const targetBearing = getRouteBearing(origin, nextTurn);
+    map.easeTo({
+      bearing: targetBearing,
+      pitch: 60,
+      duration: 650
+    });
+  }, [isHeadsUp, activeRoutePoints]);
+
+  // Build Base 3D WebGL Layers
+  useEffect(() => {
+    const overlay = deckOverlayRef.current;
+    if (!overlay) return;
+
+    const [stLat, stLon] = STATIONS[station].coords;
+    const route3d = activeRoutePoints
+      ? activeRoutePoints.map(([lon, lat]) => [lon, lat, 9.5])
+      : null;
+
+    const wideGateBoost = loadoutMode === 'stroller' || loadoutMode === 'wheelchair';
+
+    const layers = [
+      ...(isZenMode ? [
+        new PolygonLayer({
+          id: 'zen-city-veil',
+          data: [{ polygon: rect(stLon - 0.015, stLat - 0.015, stLon + 0.015, stLat + 0.015).map(([lo, la]) => [lo, la, -1.5]) }],
+          filled: true,
+          stroked: false,
+          getPolygon: (d) => d.polygon,
+          getFillColor: [4, 8, 17, 170]
+        })
+      ] : []),
+
+      new PolygonLayer({
+        id: 'station-rooms-3d',
+        data: deckPolygons,
+        extruded: true,
+        wireframe: true,
+        stroked: true,
+        filled: true,
+        material: DECK_MATERIAL,
+        pickable: true,
+        autoHighlight: true,
+        highlightColor: [56, 189, 248, 95],
+        getPolygon: (d) => d.polygon3d,
+        getElevation: (d) => d.heightMeters,
+        getFillColor: (d) => d.fillRgba,
+        getLineColor: (d) => d.lineRgba,
+        lineWidthMinPixels: 1.5
+      }),
+
+      ...(deckOsmCorridors.length > 0 ? [
+        new PathLayer({
+          id: 'osm-corridors-3d',
+          data: deckOsmCorridors,
+          pickable: true,
+          getPath: (d) => d.path,
+          getColor: (d) => d.color,
+          getWidth: 4.5,
+          widthMinPixels: 4,
+          capRounded: true,
+          jointRounded: true
+        })
+      ] : []),
+
+      new PathLayer({
+        id: 'station-tracks-3d',
+        data: deckTracks,
+        getPath: (d) => d.path,
+        getColor: [224, 242, 254, 190],
+        getWidth: 1.4,
+        widthMinPixels: 2
+      }),
+
+      new PathLayer({
+        id: 'station-gates-3d',
+        data: deckGatePaths,
+        getPath: (d) => d.path,
+        getColor: [236, 72, 153, 240],
+        getWidth: 2.2,
+        widthMinPixels: 3.5
+      }),
+
+      ...(deckWideGateNotches.length > 0 ? [
+        new ScatterplotLayer({
+          id: 'wide-gate-notches-3d',
+          data: deckWideGateNotches,
+          getPosition: (d) => d.position,
+          getRadius: wideGateBoost ? 6.5 : 4.8,
+          radiusMinPixels: wideGateBoost ? 9 : 6,
+          getFillColor: [250, 204, 21, wideGateBoost ? 245 : 195],
+          getLineColor: [56, 189, 248, 255],
+          stroked: true,
+          lineWidthMinPixels: 2.5
+        })
+      ] : []),
+
+      new ColumnLayer({
+        id: 'elevator-shafts-3d',
+        data: deckElevatorShafts,
+        diskResolution: 14,
+        radius: 3.4,
+        extruded: true,
+        material: DECK_MATERIAL,
+        getPosition: (d) => d.position,
+        getElevation: (d) => d.elevation,
+        getFillColor: [56, 189, 248, selectedFloor === 'ALL' ? 190 : 110],
+        getLineColor: [186, 230, 253, 230],
+        stroked: true
+      }),
+
+      ...(deckElevatorCollars.length > 0 ? [
+        new ScatterplotLayer({
+          id: 'elevator-floor-collars-3d',
+          data: deckElevatorCollars,
+          getPosition: (d) => d.position,
+          getRadius: 8.5,
+          radiusMinPixels: 13,
+          stroked: true,
+          filled: true,
+          getFillColor: (d) => (d.isDirect ? [16, 185, 129, 75] : [245, 158, 11, 70]),
+          getLineColor: (d) => (d.isDirect ? [52, 211, 153, 255] : [251, 191, 36, 255]),
+          lineWidthMinPixels: 3
+        })
+      ] : []),
+
+      ...(showLabels && deckCarLabels.length > 0 ? [
+        new TextLayer({
+          id: 'platform-car-numbers-3d',
+          data: deckCarLabels,
+          getPosition: (d) => d.position,
+          getText: (d) => d.text,
+          characterSet: 'auto',
+          fontFamily: 'system-ui, -apple-system, sans-serif',
+          fontWeight: 900,
+          billboard: true,
+          sizeUnits: 'pixels',
+          getSize: (d) => (d.isNearLift ? 11 : 9.5),
+          getColor: (d) => (d.isNearLift ? [103, 232, 249, 255] : [226, 232, 240, 195]),
+          background: true,
+          getBackgroundColor: (d) => (d.isNearLift ? [8, 51, 68, 215] : [15, 23, 42, 145]),
+          backgroundPadding: [5, 2]
+        })
+      ] : []),
+
+      ...(route3d ? [
+        new PathLayer({
+          id: 'route-base-3d',
+          data: [{ path: route3d }],
+          getPath: (d) => d.path,
+          getColor: [14, 165, 233, 120],
+          getWidth: 5.5,
+          widthMinPixels: 8,
+          capRounded: true,
+          jointRounded: true
+        }),
+        new ScatterplotLayer({
+          id: 'route-dest-beacon-3d',
+          data: [{ position: route3d[route3d.length - 1] }],
+          getPosition: (d) => d.position,
+          getRadius: 6,
+          radiusMinPixels: 10,
+          getFillColor: [16, 185, 129, 130],
+          getLineColor: [255, 255, 255, 255],
+          stroked: true,
+          lineWidthMinPixels: 2.5
+        })
+      ] : [])
+    ];
+
+    baseLayersRef.current = layers;
+    overlay.setProps({ layers });
+  }, [
+    deckPolygons,
+    deckOsmCorridors,
+    deckTracks,
+    deckGatePaths,
+    deckWideGateNotches,
+    deckElevatorShafts,
+    deckElevatorCollars,
+    deckCarLabels,
+    activeRoutePoints,
+    selectedFloor,
+    isZenMode,
+    station,
+    showLabels,
+    loadoutMode
+  ]);
+
+  // 60fps Animated 3D TripsLayer Light Stream
+  useEffect(() => {
+    const overlay = deckOverlayRef.current;
+    if (!overlay || !activeRoutePoints) return;
+
+    const route3d = activeRoutePoints.map(([lon, lat]) => [lon, lat, 10.0]);
+    const tripData = buildTripData(route3d);
+    let animId;
+    const startTs = performance.now();
+
+    const animate = (now) => {
+      const elapsedSec = (now - startTs) / 1000;
+      const currentTime = (elapsedSec * 52) % 140;
+
+      const tripLayer = new TripsLayer({
+        id: 'route-trips-3d',
+        data: tripData,
+        getPath: (d) => d.path,
+        getTimestamps: (d) => d.timestamps,
+        getColor: [0, 242, 254],
+        opacity: 0.95,
+        widthMinPixels: 6,
+        capRounded: true,
+        jointRounded: true,
+        fadeTrail: true,
+        trailLength: 48,
+        currentTime
       });
 
-      // Clickable Exit Badges: Tap to set as your "📍 Start Here" spot
+      overlay.setProps({ layers: [...baseLayersRef.current, tripLayer] });
+      animId = requestAnimationFrame(animate);
+    };
+
+    animId = requestAnimationFrame(animate);
+    return () => {
+      cancelAnimationFrame(animId);
+      if (deckOverlayRef.current) {
+        deckOverlayRef.current.setProps({ layers: baseLayersRef.current });
+      }
+    };
+  }, [activeRoutePoints, deckPolygons, deckOsmCorridors, isZenMode, selectedFloor, loadoutMode]);
+
+  // Render MapLibre Markers (Exits, Semantic Safety Pins + Micro-Dots, Wide IC Gate, Blue Puck)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    if (showLabels) {
       exitBadges.forEach((ex) => {
-        const isCurrentStart = startSpot?.name === ex.text;
+        if (startSpot?.name === ex.text) return;
         const el = document.createElement('div');
-        el.style.cssText = `background:${isCurrentStart ? '#2563eb' : '#facc15'}; color:${isCurrentStart ? '#ffffff' : '#0f172a'}; border:2px solid #ffffff; padding:4px 10px; border-radius:8px; font-size:10.5px; font-weight:900; white-space:nowrap; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.75);`;
-        el.innerText = isCurrentStart ? `📍 Start: ${ex.text}` : `${ex.text} (🆓 Free)`;
+        el.style.cssText = `background:#facc15; color:#0f172a; border:2px solid #ffffff; padding:4px 10px; border-radius:8px; font-size:10.5px; font-weight:900; white-space:nowrap; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.75); z-index:20;`;
+        el.innerText = `${ex.text} • 🆓 Free`;
         el.onclick = (e) => {
           e.stopPropagation();
           setStartSpot({ name: ex.text, coords: ex.coords, isPaid: ex.isPaid });
-          if (!targetDest && pointFacilities.length > 0) {
-            const elev = pointFacilities.find(f => f.properties.isElevator) || pointFacilities[0];
-            setTargetDest({ name: elev.properties.name, icon: elev.properties.icon, coords: elev.geometry.coordinates, isPaid: true });
-          }
+          setIsPeekingPuck(false);
         };
         const m = new maplibregl.Marker({ element: el }).setLngLat(ex.coords).addTo(map);
         markersRef.current.push(m);
       });
-
-      // Room Labels with Paid vs. Free Zone Tag (Tap any label to set Start Spot)
-      roomLabels.forEach((lbl) => {
-        const el = document.createElement('div');
-        const zoneTag = lbl.isPaid ? '🎟️ Paid' : '🆓 Free';
-        el.style.cssText = `background:rgba(15,23,42,0.95); color:#ffffff; border:2px solid ${lbl.color}; padding:3px 9px; border-radius:8px; font-size:10.5px; font-weight:800; white-space:nowrap; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,0.65);`;
-        el.innerHTML = `${lbl.name} <span style="background:${lbl.isPaid ? '#be185d' : '#047857'}; padding:1px 5px; border-radius:4px; font-size:9px; margin-left:4px;">${zoneTag}</span>`;
-        el.onclick = (e) => {
-          e.stopPropagation();
-          setStartSpot({ name: lbl.name, coords: lbl.coords, isPaid: lbl.isPaid });
-        };
-        const m = new maplibregl.Marker({ element: el }).setLngLat(lbl.coords).addTo(map);
-        markersRef.current.push(m);
-      });
     }
 
-    // Facility Pins (Tap any pin to route directly to it from your Start Spot)
     pointFacilities.forEach((fac) => {
       const [lon, lat] = fac.geometry.coordinates;
       const isSonar = fac.properties.isSonar;
       const sonarClass = fac.properties.sonarType === 'crowded' ? 'sonar-crowded' : 'sonar-oasis';
       const isTarget = targetDest?.name === fac.properties.name;
+      const kind = fac.properties.kind || '';
+      const cat = fac.properties.category || '';
+      const isEscalator = kind === 'Escalator';
+      const isElevator = !!fac.properties.isElevator;
+
+      const dimmedByZen = isZenMode && isEscalator;
+      const dimmedByLoadout =
+        (loadoutMode === 'stroller' && isEscalator) ||
+        (loadoutMode === 'wheelchair' && isEscalator) ||
+        (loadoutMode === 'luggage' && cat === 'baby');
+      const isDimmed = dimmedByZen || dimmedByLoadout;
+      const isStrictBlocked = (isZenMode || loadoutMode === 'wheelchair') && isEscalator;
+
+      const semanticClass = getPinSemanticClass(fac);
+      const streetAccess = isElevator ? getElevatorStreetAccess(fac.properties.levels) : null;
+      const microDotHtml = isElevator
+        ? `<span class="pin-zone-microdot ${fac.properties.isPaidZone ? 'paid' : 'free'}" title="${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'}">${fac.properties.isPaidZone ? '🎟️' : '🆓'}</span>`
+        : '';
 
       const el = document.createElement('div');
+      el.style.zIndex = isTarget ? '500' : '100';
+      el.style.opacity = isDimmed ? '0.22' : '1';
+      el.style.pointerEvents = isStrictBlocked ? 'none' : 'auto';
+      el.title = streetAccess
+        ? `${fac.properties.name} • ${streetAccess.label} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
+        : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
+
       el.innerHTML = isSonar
         ? `<div class="sonar-wrapper ${sonarClass}"><div class="sonar-ring"></div><div class="sonar-core">${fac.properties.sonarType === 'crowded' ? '⚠️' : '🌿'}</div></div>`
-        : `<div class="depth-ring-pin" style="background:${isTarget ? '#2563eb' : fillColor}; border-color:#ffffff; transform:${isTarget ? 'scale(1.22)' : 'scale(1)'}; cursor:pointer;">${fac.properties.icon || '🛗'}</div>`;
+        : `<div class="pin-shell"><div class="depth-ring-pin ${semanticClass} ${isTarget ? 'pin-target' : ''}">${fac.properties.icon || '🛗'}</div>${microDotHtml}</div>`;
 
       el.onclick = (e) => {
         if (fac.properties.sonarType === 'crowded') return;
@@ -254,72 +1034,1030 @@ export default function StationMap({geojsonData}) {
           name: fac.properties.name,
           icon: fac.properties.icon || '🌿',
           coords: [lon, lat],
-          isPaid: fac.properties.category !== 'locker'
+          isPaid: fac.properties.isPaidZone,
+          isElevator,
+          levels: fac.properties.levels
         });
+        if (isElevator) {
+          setActiveElevator({
+            name: fac.properties.name,
+            coords: [lon, lat],
+            levels: fac.properties.levels,
+            isPaid: fac.properties.isPaidZone
+          });
+        } else {
+          setActiveElevator(null);
+        }
       };
 
       const marker = new maplibregl.Marker({ element: el, draggable: false }).setLngLat([lon, lat]).addTo(map);
       markersRef.current.push(marker);
     });
-  }, [sideSigns, exitBadges, pointFacilities, roomLabels, selectedFloor, showLabels, startSpot, targetDest]);
+
+    if (icGateCrossCoord) {
+      const gateWrapper = document.createElement('div');
+      gateWrapper.style.zIndex = '8000';
+      gateWrapper.style.pointerEvents = 'none';
+      gateWrapper.innerHTML = '<div class="wide-ic-gate-badge">🎟️♿ Wide Stroller IC Gate</div>';
+      const m = new maplibregl.Marker({ element: gateWrapper, draggable: false })
+        .setLngLat(icGateCrossCoord)
+        .addTo(map);
+      markersRef.current.push(m);
+    }
+
+    if (startSpot) {
+      const puckEl = document.createElement('div');
+      puckEl.className = 'apple-puck-wrapper';
+      puckEl.style.zIndex = '9999';
+      puckEl.title = 'Tap to peek your current location';
+
+      const zoneBadge = startSpot.isPaid
+        ? `<span style="background:#be185d; padding:2px 6px; border-radius:6px; font-size:9.5px;">🎟️ Paid</span>`
+        : `<span style="background:#047857; padding:2px 6px; border-radius:6px; font-size:9.5px;">🆓 Free</span>`;
+
+      puckEl.innerHTML = `
+        ${isPeekingPuck ? `<div class="ghost-peek-bubble"><span>${startSpot.name}</span>${zoneBadge}</div>` : ''}
+        <div class="apple-puck-halo"></div>
+        <div class="apple-puck-dot"></div>
+      `;
+
+      puckEl.onclick = (e) => {
+        e.stopPropagation();
+        if (isPeekingPuck) {
+          if (peekTimerRef.current) clearTimeout(peekTimerRef.current);
+          setIsPeekingPuck(false);
+        } else {
+          triggerPuckPeek();
+        }
+      };
+
+      const m = new maplibregl.Marker({ element: puckEl, draggable: false }).setLngLat(startSpot.coords).addTo(map);
+      markersRef.current.push(m);
+    }
+  }, [exitBadges, pointFacilities, selectedFloor, showLabels, startSpot, targetDest, icGateCrossCoord, isPeekingPuck, isZenMode, loadoutMode]);
 
   const projectPt = (lon, lat) => {
     if (!mapRef.current) return { x: -1000, y: -1000 };
     return mapRef.current.project([lon, lat]);
   };
 
-  // Builds a smooth step-free corridor path between Starting Point and Target Amenity (steering around center bottleneck!)
-  const activeRoutePoints = useMemo(() => {
-    if (!startSpot || !targetDest) return null;
-    const [sLon, sLat] = startSpot.coords;
-    const [tLon, tLat] = targetDest.coords;
-    const stLat = STATIONS[station].coords[0];
-    // Route along the North or South interconnecting corridor to avoid center crowd
-    const safeCorridorLat = (sLat + tLat) / 2 >= stLat ? stLat + 0.00068 : stLat - 0.00068;
-    return [
-      [sLon, sLat],
-      [sLon, safeCorridorLat],
-      [tLon, safeCorridorLat],
-      [tLon, tLat]
-    ];
-  }, [startSpot, targetDest, station]);
+  // Unified 2D Screen-Space Engine: Dynamic Side Arrows + Dodged Room Labels + Bilingual Landmarks + Sticky Edge Magnets
+  const { placedSideSigns, placedRoomLabels, placedLandmarks, edgeMagnets } = useMemo(() => {
+    if (!mapRef.current) {
+      return { placedSideSigns: [], placedRoomLabels: [], placedLandmarks: [], edgeMagnets: [] };
+    }
 
-  const firstStatus = stationDetail?.service_status?.[0];
-  const translatedLineAlert = translateOdptStatus(firstStatus?.status, firstStatus?.railway);
+    const w = mapContainerRef.current?.clientWidth || window.innerWidth || 1000;
+    const h = mapContainerRef.current?.clientHeight || window.innerHeight || 750;
+    const zoom = mapRef.current.getZoom();
+    const rightSafeEdge = w - 84;
+
+    const occupied = [];
+    const reserve = (cx, cy, bw, bh) => {
+      occupied.push({ x1: cx - bw / 2, y1: cy - bh / 2, x2: cx + bw / 2, y2: cy + bh / 2 });
+    };
+
+    if (startSpot) {
+      const p = projectPt(startSpot.coords[0], startSpot.coords[1]);
+      reserve(p.x, p.y, 46, 46);
+    }
+    pointFacilities.forEach((f) => {
+      const p = projectPt(f.geometry.coordinates[0], f.geometry.coordinates[1]);
+      reserve(p.x, p.y, 46, 46);
+    });
+    if (icGateCrossCoord) {
+      const p = projectPt(icGateCrossCoord[0], icGateCrossCoord[1]);
+      reserve(p.x, p.y, 175, 34);
+    }
+    if (showLabels) {
+      exitBadges.forEach((ex) => {
+        const p = projectPt(ex.coords[0], ex.coords[1]);
+        reserve(p.x, p.y, 154, 30);
+      });
+    }
+
+    const dynamicSides = [];
+    if (showLabels && sideSigns.length > 0) {
+      const projected = sideSigns.map((s) => ({ ...s, p: projectPt(s.coords[0], s.coords[1]) }));
+      const leftMostId = projected.reduce((a, b) => (a.p.x <= b.p.x ? a : b)).id;
+
+      projected.forEach((s) => {
+        const isLeft = projected.length >= 2 ? s.id === leftMostId : s.p.x < w / 2;
+        const clampedX = Math.max(88, Math.min(rightSafeEdge - 84, s.p.x));
+        const clampedY = Math.max(105, Math.min(h - 210, s.p.y));
+        reserve(clampedX, clampedY, 178, 32);
+        dynamicSides.push({
+          ...s,
+          x: clampedX,
+          y: clampedY,
+          isLeft,
+          displayText: isLeft ? `⬅ ${s.label} • ${s.ja}` : `${s.label} • ${s.ja} ➡`
+        });
+      });
+    }
+
+    const onRouteIds = new Set(routeBreadcrumbs.map((lm) => lm.id));
+    const orderedLandmarks = [...floorLandmarksGeo].sort((a, b) => {
+      const aPrio = (peekingLandmarkId === a.id ? 2 : 0) + (onRouteIds.has(a.id) ? 1 : 0);
+      const bPrio = (peekingLandmarkId === b.id ? 2 : 0) + (onRouteIds.has(b.id) ? 1 : 0);
+      return bPrio - aPrio;
+    });
+
+    const placedLms = [];
+    if (showLabels || routeBreadcrumbs.length > 0) {
+      orderedLandmarks.forEach((lm) => {
+        const isOnRoute = onRouteIds.has(lm.id);
+        const isPeeking = peekingLandmarkId === lm.id;
+        if (isZenMode && !isOnRoute && !isPeeking) return;
+        if (!showLabels && !isOnRoute) return;
+
+        const anchor = projectPt(lm.coords[0], lm.coords[1]);
+        const ax = anchor.x;
+        const ay = anchor.y - 14;
+        if (ax < 24 || ax > rightSafeEdge || ay < 95 || ay > h - 195) return;
+
+        const wantsPill = isPeeking || (isOnRoute && zoom >= 16.8);
+        const estPillW = isPeeking ? 250 : Math.min(220, Math.max(135, lm.label.length * 6.5 + 62));
+        const pillH = isPeeking ? 40 : 34;
+
+        if (wantsPill) {
+          const candidates = [
+            { x: ax, y: ay - 30 },
+            { x: ax, y: ay + 34 },
+            { x: ax + estPillW / 2 + 16, y: ay },
+            { x: ax - estPillW / 2 - 16, y: ay },
+            { x: ax + estPillW / 2 + 10, y: ay - 36 },
+            { x: ax - estPillW / 2 - 10, y: ay - 36 }
+          ];
+
+          const cleanSpot = candidates.find((c) => {
+            const box = { x1: c.x - estPillW / 2, y1: c.y - pillH / 2, x2: c.x + estPillW / 2, y2: c.y + pillH / 2 };
+            if (box.x1 < 12 || box.x2 > rightSafeEdge || box.y1 < 98 || box.y2 > h - 195) return false;
+            return !occupied.some((o) => boxesOverlap(box, o, 6));
+          });
+
+          if (cleanSpot) {
+            reserve(cleanSpot.x, cleanSpot.y, estPillW, pillH);
+            placedLms.push({
+              ...lm,
+              isOnRoute,
+              isPeeking,
+              mode: 'pill',
+              ax,
+              ay,
+              x: cleanSpot.x,
+              y: cleanSpot.y,
+              dodged: Math.hypot(cleanSpot.x - ax, cleanSpot.y - ay) > 18
+            });
+            return;
+          }
+        }
+
+        const iconSize = isOnRoute ? 32 : 28;
+        const microOffsets = [
+          { x: ax, y: ay },
+          { x: ax + 26, y: ay - 16 },
+          { x: ax - 26, y: ay - 16 },
+          { x: ax + 26, y: ay + 18 },
+          { x: ax - 26, y: ay + 18 },
+          { x: ax, y: ay - 30 }
+        ];
+        const cleanIcon = microOffsets.find((c) => {
+          const box = { x1: c.x - iconSize / 2, y1: c.y - iconSize / 2, x2: c.x + iconSize / 2, y2: c.y + iconSize / 2 };
+          if (box.x1 < 12 || box.x2 > rightSafeEdge) return false;
+          return !occupied.some((o) => boxesOverlap(box, o, 4));
+        });
+
+        if (cleanIcon) {
+          reserve(cleanIcon.x, cleanIcon.y, iconSize, iconSize);
+          placedLms.push({
+            ...lm,
+            isOnRoute,
+            isPeeking,
+            mode: 'icon',
+            ax,
+            ay,
+            x: cleanIcon.x,
+            y: cleanIcon.y,
+            dodged: Math.hypot(cleanIcon.x - ax, cleanIcon.y - ay) > 14
+          });
+        }
+      });
+    }
+
+    const placedRooms = [];
+    if (showLabels && !isZenMode && selectedFloor !== 'ALL' && !activeFloorUsesOsm) {
+      roomLabels.forEach((lbl) => {
+        if (startSpot?.name === lbl.name) return;
+        const anchor = projectPt(lbl.coords[0], lbl.coords[1]);
+        const ax = anchor.x;
+        const ay = anchor.y;
+        if (ax < 20 || ax > rightSafeEdge || ay < 95 || ay > h - 195) return;
+
+        const estW = Math.min(205, Math.max(120, lbl.name.length * 6.5 + 58));
+        const estH = 26;
+        const candidates = [
+          { x: ax, y: ay },
+          { x: ax, y: ay - 34 },
+          { x: ax, y: ay + 34 },
+          { x: ax + estW / 2 + 24, y: ay },
+          { x: ax - estW / 2 - 24, y: ay },
+          { x: ax + 55, y: ay - 36 },
+          { x: ax - 55, y: ay - 36 },
+          { x: ax + 55, y: ay + 36 },
+          { x: ax - 55, y: ay + 36 }
+        ];
+
+        const cleanSpot = candidates.find((c) => {
+          const box = { x1: c.x - estW / 2, y1: c.y - estH / 2, x2: c.x + estW / 2, y2: c.y + estH / 2 };
+          if (box.x1 < 12 || box.x2 > rightSafeEdge || box.y1 < 98 || box.y2 > h - 195) return false;
+          return !occupied.some((o) => boxesOverlap(box, o, 6));
+        });
+
+        if (cleanSpot) {
+          reserve(cleanSpot.x, cleanSpot.y, estW, estH);
+          placedRooms.push({
+            ...lbl,
+            ax,
+            ay,
+            x: cleanSpot.x,
+            y: cleanSpot.y,
+            dodged: Math.hypot(cleanSpot.x - ax, cleanSpot.y - ay) > 14
+          });
+        }
+      });
+    }
+
+    // Step 4: Sticky Edge-of-Screen Exit & Off-Screen Target Magnet Arrows
+    const magnets = [];
+    const cx = w / 2;
+    const cy = h / 2;
+    const minX = 82;
+    const maxX = Math.max(minX + 60, rightSafeEdge - 72);
+    const minY = 122;
+    const maxY = Math.max(minY + 60, h - 225);
+
+    const candidateTargets = [];
+    if (targetDest) {
+      candidateTargets.push({
+        id: 'magnet-dest',
+        label: `${targetDest.icon || '📍'} ${targetDest.name}`,
+        coords: targetDest.coords,
+        isDest: true
+      });
+    }
+    if (showLabels) {
+      exitBadges.forEach((ex) => {
+        candidateTargets.push({
+          id: `magnet-${ex.id}`,
+          label: ex.text,
+          coords: ex.coords,
+          isDest: false
+        });
+      });
+    }
+
+    const refCoords = startSpot?.coords || [STATIONS[station].coords[1], STATIONS[station].coords[0]];
+    const offScreen = candidateTargets
+      .map((item) => {
+        const p = projectPt(item.coords[0], item.coords[1]);
+        const isOff = p.x < 18 || p.x > w - 18 || p.y < 88 || p.y > h - 195;
+        const distM = metersBetween(refCoords, item.coords);
+        return { ...item, p, isOff, distM };
+      })
+      .filter((item) => item.isOff)
+      .sort((a, b) => (b.isDest ? 1 : 0) - (a.isDest ? 1 : 0) || a.distM - b.distM)
+      .slice(0, 4);
+
+    offScreen.forEach((item) => {
+      const dx = item.p.x - cx;
+      const dy = item.p.y - cy;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+      const tX = dx > 0 ? (maxX - cx) / dx : dx < 0 ? (minX - cx) / dx : Infinity;
+      const tY = dy > 0 ? (maxY - cy) / dy : dy < 0 ? (minY - cy) / dy : Infinity;
+      const t = Math.min(tX, tY);
+
+      let mx = cx + dx * t;
+      let my = cy + dy * t;
+      const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+      magnets.forEach((prev) => {
+        if (Math.hypot(mx - prev.x, my - prev.y) < 42) {
+          if (Math.abs(mx - minX) < 10 || Math.abs(mx - maxX) < 10) {
+            my = Math.max(minY, Math.min(maxY, my + 38));
+          } else {
+            mx = Math.max(minX, Math.min(maxX, mx + 125));
+          }
+        }
+      });
+
+      magnets.push({
+        id: item.id,
+        label: item.label.length > 20 ? `${item.label.slice(0, 19)}…` : item.label,
+        coords: item.coords,
+        distM: item.distM,
+        isDest: item.isDest,
+        x: mx,
+        y: my,
+        angleDeg
+      });
+    });
+
+    return {
+      placedSideSigns: dynamicSides,
+      placedRoomLabels: placedRooms,
+      placedLandmarks: placedLms,
+      edgeMagnets: magnets
+    };
+  }, [
+    cameraTick,
+    floorLandmarksGeo,
+    routeBreadcrumbs,
+    pointFacilities,
+    startSpot,
+    targetDest,
+    exitBadges,
+    sideSigns,
+    roomLabels,
+    icGateCrossCoord,
+    showLabels,
+    peekingLandmarkId,
+    isZenMode,
+    selectedFloor,
+    activeFloorUsesOsm,
+    station
+  ]);
+
+  const currentBearing = mapRef.current ? mapRef.current.getBearing() : -12;
+  const firstStatus =
+    stationDetail?.service_status?.find((s) => {
+      const msg = s.text || s.status || '';
+      return msg && !msg.includes('平常') && !/normal/i.test(msg);
+    }) || stationDetail?.service_status?.[0];
+  const translatedLineAlert = translateOdptStatus(
+    firstStatus?.text || firstStatus?.status,
+    firstStatus?.railway
+  );
+
+  const activeLoadoutObj = LOADOUT_MODES.find((m) => m.id === loadoutMode);
+  const activeElevStreetAccess = activeElevator ? getElevatorStreetAccess(activeElevator.levels) : null;
 
   return (
-    <div className="map-wrapper" style={{ position: 'relative' }}>
-      
-      {/* The massive UI toggle button */}
-      <button 
-        onClick={() => setIsZenMode(!isZenMode)}
-        className={`zen-toggle-btn ${isZenMode ? 'active' : ''}`}
+    <div className={`map-wrapper ${isZenMode ? 'zen-mode-active' : ''}`}>
+      {/* LIVE ROTATING COMPASS + HEADS-UP AUTO-ROTATE TOGGLE */}
+      <div
+        className="compass-widget"
+        title="Tap to align North Up"
+        onClick={() => {
+          setIsHeadsUp(false);
+          mapRef.current?.easeTo({ bearing: 0, duration: 500 });
+        }}
       >
-        {isZenMode ? '🌐 Exit Zen Mode' : '🧘 Activate Zen Route'}
+        <div className="compass-dial" style={{ transform: `rotate(${-currentBearing}deg)` }}>
+          <span className="compass-cardinal" style={{ top: '4px', left: '50%', transform: 'translateX(-50%)', color: '#ef4444' }}>N</span>
+          <span className="compass-cardinal" style={{ bottom: '4px', left: '50%', transform: 'translateX(-50%)', color: '#94a3b8' }}>S</span>
+          <span className="compass-cardinal" style={{ right: '5px', top: '50%', transform: 'translateY(-50%)', color: '#fb923c' }}>E</span>
+          <span className="compass-cardinal" style={{ left: '5px', top: '50%', transform: 'translateY(-50%)', color: '#60a5fa' }}>W</span>
+          <svg width="24" height="24" viewBox="0 0 24 24" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}>
+            <polygon points="12,2 15,12 9,12" fill="#ef4444" />
+            <polygon points="12,22 15,12 9,12" fill="#cbd5e1" />
+          </svg>
+        </div>
+      </div>
+
+      <button
+        className={`heads-up-pill ${isHeadsUp ? 'active' : ''}`}
+        title="Auto-rotate map so your walking route always points straight up"
+        onClick={() => setIsHeadsUp((prev) => !prev)}
+      >
+        {isHeadsUp ? '🧭 Heads-Up ON' : '🧭 Heads-Up'}
       </button>
 
-      <MapContainer 
-        center={tokyoStationCoords} 
-        zoom={16} 
-        style={{ height: '600px', width: '100%' }}
-      >
-        {/* Toggle between standard maps and a muted dark mode map for better visibility */}
-        <TileLayer
-          attribution='&copy; OpenStreetMap & Carto'
-          url={
-            isZenMode 
-              ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" 
-              : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          }
-        />
+      {/* SLIM VERTICAL DEPTH LADDER ON RIGHT EDGE (Sole Floor Switcher) */}
+      <div className="depth-ladder" aria-label="Station floor depth ladder">
+        <button
+          className={`depth-rung all-rung ${selectedFloor === 'ALL' ? 'active' : ''}`}
+          style={{ '--rung-color': '#38bdf8' }}
+          title="View all floors stacked in 3D"
+          onClick={() => setSelectedFloor('ALL')}
+        >
+          <span>ALL</span>
+          <span className="depth-rung-meters">3D</span>
+        </button>
+        {floorsToDisplay.map((lvl) => {
+          const isCurrent = selectedFloor === lvl;
+          const liftServes = activeElevator?.levels?.includes(lvl);
+          return (
+            <button
+              key={`ladder-${lvl}`}
+              className={`depth-rung ${isCurrent ? 'active' : ''} ${liftServes ? 'lift-reachable' : ''}`}
+              style={{ '--rung-color': getFloorColor(lvl) }}
+              title={liftServes ? `Selected elevator reaches ${formatFloor(lvl)}` : `Switch to ${formatFloor(lvl)}`}
+              onClick={() => setSelectedFloor(lvl)}
+            >
+              <span className="depth-rung-top">
+                {formatFloor(lvl)} {getBreathabilityDot(lvl)}
+              </span>
+              <span className="depth-rung-meters">{getFloorDepthLabel(lvl)}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {geojsonData && (
-          <GeoJSON 
-            // The key forces Leaflet to redraw the paths when the state changes
-            key={isZenMode ? 'zen' : 'standard'} 
-            data={geojsonData} 
-            style={stylePath}
-          />
+      {/* TOP LOCATION, COMPASS HEADING & ROUTE HUD */}
+      <div style={{
+        position: 'absolute', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: 999,
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', width: '72%', maxWidth: '500px'
+      }}>
+        {startSpot && !ridingMessage && (
+          <div
+            onClick={triggerPuckPeek}
+            style={{
+              background: 'rgba(15, 23, 42, 0.94)',
+              backdropFilter: 'blur(12px)',
+              color: '#ffffff',
+              border: `2px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`,
+              padding: '8px 15px',
+              borderRadius: '18px',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              width: '100%',
+              cursor: 'pointer'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <span style={{
+                width: '12px', height: '12px', borderRadius: '50%',
+                background: '#3b82f6', border: '2px solid #ffffff', flexShrink: 0,
+                boxShadow: '0 0 8px #38bdf8'
+              }} />
+              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700, display: 'block', lineHeight: 1.1 }}>
+                  YOU ARE HERE • {STATIONS[station].name.toUpperCase()} {formatFloor(selectedFloor)} ({getFloorDepthLabel(selectedFloor === 'ALL' ? '0' : selectedFloor)}) • {activeFloorUsesOsm ? '🗺️ OSM 3D' : '📐 BLUEPRINT'}
+                </span>
+                <span style={{ fontSize: '0.96rem', fontWeight: 900, letterSpacing: '0.2px' }}>
+                  {startSpot.name}
+                </span>
+              </div>
+            </div>
+
+            <span style={{
+              background: startSpot.isPaid ? '#be185d' : '#059669',
+              color: '#ffffff',
+              padding: '5px 10px',
+              borderRadius: '999px',
+              fontSize: '0.74rem',
+              fontWeight: 900,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              border: '1px solid rgba(255,255,255,0.35)'
+            }}>
+              {startSpot.isPaid ? '🎟️ Paid Zone' : '🆓 Free Zone'}
+            </span>
+          </div>
+        )}
+
+        {(isZenMode || activeLoadoutObj?.hint) && !ridingMessage && (
+          <div
+            className="zen-mode-pill"
+            onClick={() => {
+              if (isZenMode) setIsZenMode(false);
+              else setLoadoutMode('all');
+            }}
+          >
+            {isZenMode
+              ? '🧘 Zen Calm View • Step-Free & Quiet Oases Highlighted (Tap to exit)'
+              : `${activeLoadoutObj.label} • ${activeLoadoutObj.hint}`}
+          </div>
+        )}
+
+        {startSpot && targetDest && !ridingMessage && (
+          <div
+            onClick={() => { setTargetDest(null); setActiveElevator(null); }}
+            style={{
+              background: 'linear-gradient(90deg, #0284c7, #059669)', color: '#ffffff',
+              padding: '8px 15px', borderRadius: '14px', border: '1.5px solid rgba(255,255,255,0.65)',
+              fontWeight: 900, fontSize: '0.82rem', cursor: 'pointer',
+              boxShadow: '0 6px 20px rgba(16,185,129,0.45)',
+              display: 'flex', flexDirection: 'column', gap: '4px', width: '100%'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+              <span>
+                ➔ {targetDest.icon} {targetDest.name}
+                {startSpot.isPaid !== targetDest.isPaid ? ' • 🎟️ Crosses Wide IC Gate' : ''}
+              </span>
+              <span style={{ background: 'rgba(15,23,42,0.45)', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem' }}>
+                ✕ Clear
+              </span>
+            </div>
+
+            {headingSummary && (
+              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fef08a' }}>
+                🧭 {headingSummary}
+              </div>
+            )}
+
+            {routeBreadcrumbs.length > 0 && (
+              <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.96, display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                <span style={{ color: '#e0f2fe' }}>Overhead signs:</span>
+                {routeBreadcrumbs.map((lm, i) => (
+                  <span key={lm.id}>
+                    {lm.icon} <strong style={{ color: '#fef08a' }}>{lm.ja}</strong> ({lm.label}){i < routeBreadcrumbs.length - 1 ? ' ➔' : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeElevator && !ridingMessage && (
+          <div style={{
+            background: 'rgba(15, 23, 42, 0.96)', border: '2px solid #38bdf8', color: '#ffffff',
+            padding: '8px 14px', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '6px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.75)', width: '100%'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8' }}>
+                🛗 {activeElevator.name} ({activeElevator.isPaid ? '🎟️ Paid' : '🆓 Free'})
+              </span>
+              {activeElevStreetAccess && (
+                <span className={`street-access-badge ${activeElevStreetAccess.isDirect ? 'direct' : 'transfer'}`}>
+                  {activeElevStreetAccess.label}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: 700 }}>Ride to:</span>
+              {activeElevator.levels.filter((l) => l !== selectedFloor).map((lvl) => (
+                <button
+                  key={lvl}
+                  onClick={() => handleRideElevator(lvl, activeElevator)}
+                  style={{
+                    background: getFloorColor(lvl), color: '#0f172a', border: 'none',
+                    padding: '4px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 900, cursor: 'pointer'
+                  }}
+                >
+                  {parseFloat(lvl) > parseFloat(selectedFloor === 'ALL' ? '0' : selectedFloor) ? '🔼' : '🔽'} {formatFloor(lvl)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {ridingMessage && (
+          <div style={{
+            background: '#facc15', color: '#0f172a', padding: '10px 22px', borderRadius: '999px',
+            fontWeight: 900, fontSize: '0.95rem', boxShadow: '0 0 25px rgba(250, 204, 21, 0.8)'
+          }}>
+            {ridingMessage}
+          </div>
+        )}
+      </div>
+
+      {/* LAYER 1: Real Carto Dark Matter Basemap + deck.gl 3D WebGL2 Engine */}
+      <div
+        ref={mapContainerRef}
+        className={isRidingCab ? 'elevator-cab-riding' : ''}
+        style={{ position: 'relative', zIndex: 2, height: '100vh', width: '100%' }}
+      />
+
+      {/* LAYER 2: HUD SVG Overlay (Flashlight Beam + Liquid-Light Ribbon + Dodged Leader Lines) */}
+      <svg
+        data-tick={cameraTick}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 3, pointerEvents: 'none' }}
+      >
+        <defs>
+          <linearGradient id="trail-2026-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#3b82f6" />
+            <stop offset="50%" stopColor="#00f2fe" />
+            <stop offset="100%" stopColor="#10b981" />
+          </linearGradient>
+
+          <filter id="glow-2026" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {mapRef.current && activeRoutePoints && (() => {
+          const screenPts = activeRoutePoints.map(([lon, lat]) => projectPt(lon, lat));
+          const polyString = screenPts.map((p) => `${p.x},${p.y}`).join(' ');
+          const startScreen = screenPts[0];
+          const destPt = screenPts[screenPts.length - 1];
+          const nextPt = screenPts.find((p) => Math.hypot(p.x - startScreen.x, p.y - startScreen.y) > 8) || destPt;
+          const beamAngle = Math.atan2(nextPt.y - startScreen.y, nextPt.x - startScreen.x);
+          const coneLen = 68;
+          const spread = 0.46;
+          const c1x = startScreen.x + Math.cos(beamAngle - spread) * coneLen;
+          const c1y = startScreen.y + Math.sin(beamAngle - spread) * coneLen;
+          const c2x = startScreen.x + Math.cos(beamAngle + spread) * coneLen;
+          const c2y = startScreen.y + Math.sin(beamAngle + spread) * coneLen;
+
+          return (
+            <g>
+              <path
+                d={`M ${startScreen.x} ${startScreen.y} L ${c1x} ${c1y} A ${coneLen} ${coneLen} 0 0 1 ${c2x} ${c2y} Z`}
+                fill="rgba(56, 189, 248, 0.34)"
+                filter="url(#glow-2026)"
+              />
+              <polyline
+                points={polyString}
+                fill="none"
+                stroke="url(#trail-2026-grad)"
+                strokeWidth="18"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.35"
+                filter="url(#glow-2026)"
+              />
+              <polyline
+                points={polyString}
+                fill="none"
+                stroke="url(#trail-2026-grad)"
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={polyString}
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="trail-flow-2026"
+              />
+              <circle cx={destPt.x} cy={destPt.y} r="16" fill="rgba(16, 185, 129, 0.25)" stroke="#00f2fe" strokeWidth="3" />
+              <circle cx={destPt.x} cy={destPt.y} r="5" fill="#ffffff" />
+            </g>
+          );
+        })()}
+
+        {placedRoomLabels.filter((r) => r.dodged).map((r) => (
+          <g key={`room-leader-${r.id}`}>
+            <line x1={r.ax} y1={r.ay} x2={r.x} y2={r.y} stroke={r.color} strokeWidth="1.5" strokeDasharray="3,3" opacity="0.85" />
+            <circle cx={r.ax} cy={r.ay} r="3" fill={r.color} />
+          </g>
+        ))}
+
+        {placedLandmarks.filter((lm) => lm.dodged).map((lm) => (
+          <g key={`leader-${lm.id}`}>
+            <line
+              x1={lm.ax}
+              y1={lm.ay}
+              x2={lm.x}
+              y2={lm.y}
+              stroke={lm.isOnRoute ? '#38bdf8' : 'rgba(148, 163, 184, 0.65)'}
+              strokeWidth="1.5"
+              strokeDasharray="3,3"
+            />
+            <circle cx={lm.ax} cy={lm.ay} r="3.5" fill={lm.isOnRoute ? '#38bdf8' : '#cbd5e1'} />
+          </g>
+        ))}
+      </svg>
+
+      {/* LAYER 3: Dynamic Side Signs + Dodged Room Labels + Bilingual Landmarks + Sticky Edge Magnets */}
+      <div style={{ position: 'absolute', inset: 0, zIndex: 4, pointerEvents: 'none', overflow: 'hidden' }}>
+        {placedSideSigns.map((side) => (
+          <div
+            key={side.id}
+            style={{
+              position: 'absolute',
+              left: `${side.x}px`,
+              top: `${side.y}px`,
+              transform: 'translate(-50%, -50%)',
+              zIndex: 6
+            }}
+          >
+            <div
+              className="dynamic-side-sign"
+              style={{ background: side.bg, border: `2px solid ${side.border}` }}
+            >
+              {side.displayText}
+            </div>
+          </div>
+        ))}
+
+        {placedRoomLabels.map((lbl) => (
+          <div
+            key={lbl.id}
+            style={{
+              position: 'absolute',
+              left: `${lbl.x}px`,
+              top: `${lbl.y}px`,
+              transform: 'translate(-50%, -50%)',
+              zIndex: 8
+            }}
+          >
+            <div
+              className="room-dodged-pill"
+              style={{
+                border: `2px solid ${lbl.color}`,
+                opacity: activeRoutePoints ? 0.58 : 1
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setStartSpot({ name: lbl.name, coords: lbl.coords, isPaid: lbl.isPaid });
+                triggerPuckPeek();
+              }}
+            >
+              <span>{lbl.name}</span>
+              <span style={{
+                background: lbl.isPaid ? '#be185d' : '#047857',
+                padding: '1px 5px',
+                borderRadius: '4px',
+                fontSize: '9px'
+              }}>
+                {lbl.isPaid ? '🎟️ Paid' : '🆓 Free'}
+              </span>
+            </div>
+          </div>
+        ))}
+
+        {placedLandmarks.map((lm) => {
+          const sinceTag = /^\d{4}$/.test(lm.since) ? `Est. ${lm.since}` : lm.since;
+          return (
+            <div
+              key={lm.id}
+              style={{
+                position: 'absolute',
+                left: `${lm.x}px`,
+                top: `${lm.y}px`,
+                transform: 'translate(-50%, -50%)',
+                zIndex: lm.isPeeking ? 25 : lm.isOnRoute ? 12 : 5
+              }}
+            >
+              {lm.mode === 'pill' ? (
+                <div
+                  className="landmark-dodged-pill"
+                  title={`${lm.ja} • ${lm.label} (${sinceTag})`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerLandmarkPeek(lm.id);
+                  }}
+                >
+                  <span style={{ fontSize: '14px' }}>{lm.icon}</span>
+                  <div className="landmark-sign-stack">
+                    <span className="landmark-ja-sign">{lm.ja}</span>
+                    <span className="landmark-en-sign">
+                      {lm.label} <span style={{ color: '#94a3b8' }}>• {sinceTag}</span>
+                    </span>
+                  </div>
+                  <button
+                    className="im-here-btn"
+                    title="Set this landmark as your current location"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSetLandmarkAsHere(lm);
+                    }}
+                  >
+                    📍 I&apos;m Here
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className={`landmark-icon-chip ${lm.isOnRoute ? 'on-route' : ''}`}
+                  title={`${lm.ja} • ${lm.label} — Tap to match overhead sign`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerLandmarkPeek(lm.id);
+                  }}
+                >
+                  {lm.icon}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Step 4: Sticky Edge-of-Screen Exit & Destination Magnet Arrows */}
+        {edgeMagnets.map((mag) => (
+          <div
+            key={mag.id}
+            style={{
+              position: 'absolute',
+              left: `${mag.x}px`,
+              top: `${mag.y}px`,
+              transform: 'translate(-50%, -50%)',
+              zIndex: mag.isDest ? 30 : 18
+            }}
+          >
+            <button
+              className={`edge-magnet-pill ${mag.isDest ? 'is-dest' : ''}`}
+              title={`Tap to pan toward ${mag.label} (~${mag.distM}m)`}
+              onClick={(e) => {
+                e.stopPropagation();
+                mapRef.current?.easeTo({ center: mag.coords, duration: 550 });
+              }}
+            >
+              <span
+                className="edge-magnet-arrow"
+                style={{ transform: `rotate(${mag.angleDeg}deg)` }}
+              >
+                ➤
+              </span>
+              <span>{mag.label}</span>
+              <span className="edge-magnet-dist">{mag.distM}m</span>
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {showIntelDrawer && (
+        <div style={{
+          position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 2000,
+          background: '#0f172a', color: 'white', padding: '20px',
+          borderTopLeftRadius: '24px', borderTopRightRadius: '24px',
+          boxShadow: '0 -10px 30px rgba(0,0,0,0.7)', maxHeight: '70vh', overflowY: 'auto'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+            <strong style={{ fontSize: '1.1rem', color: '#38bdf8' }}>📊 Live ODPT Station Intel</strong>
+            <button
+              onClick={() => setShowIntelDrawer(false)}
+              style={{ background: '#ef4444', color: 'white', border: 'none', padding: '6px 14px', borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer' }}
+            >
+              ✕ Close Drawer
+            </button>
+          </div>
+          <StationDetail operator="JR-East" name={STATIONS[station].apiName} />
+        </div>
+      )}
+
+      <div className="smart-hub-card">
+        {!isFlipped ? (
+          <>
+            {stationDetail && (
+              <div
+                className="congestion-banner"
+                onClick={() => {
+                  setSelectedFloor('0');
+                  setEscapeActive(true);
+                  setIsZenMode(true);
+                  const [lat, lon] = STATIONS[station].coords;
+                  setTargetDest({ name: '1F South Oasis', icon: '🌿', coords: [lon, lat - 0.00075], isPaid: false });
+                }}
+                style={{
+                  background: stationDetail.congestion?.live_delay_minutes ? '#dc2626' : '#0f172a',
+                  color: 'white', padding: '7px 12px', borderRadius: '12px', fontSize: '0.78rem', fontWeight: 'bold', cursor: 'pointer'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span>{translatedLineAlert}</span>
+                  <span className={`data-source-badge ${stationDetail.isLive ? 'live' : 'demo'}`}>
+                    {stationDetail.isLive ? '● LIVE ODPT' : '○ DEMO'}
+                  </span>
+                </div>
+                <div style={{ opacity: 0.9, marginTop: '2px' }}>
+                  {stationDetail.congestion?.live_delay_minutes
+                    ? `⚠️ +${stationDetail.congestion.live_delay_minutes}m Delay — Tap Here for 1F Oasis Escape Route!`
+                    : `🟢 Smooth Flow (${(stationDetail.congestion?.busy_level || 'normal').toUpperCase()}) — Step-Free Clear`}
+                </div>
+              </div>
+            )}
+
+            <div className="loadout-strip" role="group" aria-label="Traveler accessibility loadout">
+              {LOADOUT_MODES.map((mode) => (
+                <button
+                  key={mode.id}
+                  className={`loadout-pill ${loadoutMode === mode.id ? 'active' : ''}`}
+                  onClick={() => setLoadoutMode(mode.id)}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="floor-strip">
+              <button
+                onClick={() => { setActiveFilters([]); setTargetDest(null); setActiveElevator(null); }}
+                style={{
+                  background: activeFilters.length === 0 ? '#10b981' : '#1e293b',
+                  color: 'white', border: 'none', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
+                }}
+              >
+                {activeFilters.length === 0 ? '✓ All Pins' : '↺ Reset'}
+              </button>
+              {FILTER_CHIPS.map((chip) => {
+                const isSelected = activeFilters.includes(chip.id);
+                return (
+                  <button
+                    key={chip.id}
+                    onClick={() => toggleFilter(chip.id)}
+                    style={{
+                      background: isSelected ? '#3b82f6' : '#1e293b',
+                      border: isSelected ? '2px solid #93c5fd' : '2px solid transparent',
+                      color: 'white', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
+                    }}
+                  >
+                    {isSelected ? `✓ ${chip.label}` : chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="station-strip">
+              {Object.entries(STATIONS).map(([key, info]) => (
+                <button
+                  key={key}
+                  className={`station-pill ${station === key ? 'active' : ''}`}
+                  onClick={() => { setStation(key); setSelectedFloor('0'); setEscapeActive(false); setTargetDest(null); setActiveElevator(null); }}
+                >
+                  {info.name}
+                </button>
+              ))}
+              <button
+                onClick={() => setShowIntelDrawer(true)}
+                className="station-pill"
+                style={{ background: '#0ea5e9', marginLeft: 'auto' }}
+              >
+                📊 Intel
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={() => setIsZenMode(!isZenMode)} className={`zen-toggle-btn ${isZenMode ? 'active' : ''}`} style={{ flex: 1 }}>
+                {isZenMode ? '🌐 Exit Zen' : '🧘 Zen'}
+              </button>
+              <button
+                onClick={() => setShowLabels(!showLabels)}
+                className="zen-toggle-btn"
+                style={{ flex: 1, background: showLabels ? '#0d9488' : '#334155' }}
+              >
+                {showLabels ? '🏷️ Signs: ON' : '🏷️ Signs: OFF'}
+              </button>
+              <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn" style={{ flex: 1.2, background: '#3b82f6' }}>
+                📋 {formatFloor(selectedFloor)} List ({floorChecklist.length})
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="facility-flip-side" style={{ color: 'white' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <strong style={{ fontSize: '1rem' }}>
+                📍 {STATIONS[station].name} — {formatFloor(selectedFloor)} ({floorChecklist.length})
+              </strong>
+              <button
+                onClick={() => setIsFlipped(false)}
+                style={{ background: '#334155', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                ↩ Back to 3D Map
+              </button>
+            </div>
+
+            <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {floorChecklist.map((item) => {
+                const accessTag = item.properties.isElevator ? getElevatorStreetAccess(item.properties.levels) : null;
+                return (
+                  <div
+                    key={item.properties.id}
+                    onClick={() => {
+                      if (item.geometry.type === 'Point') {
+                        setTargetDest({
+                          name: item.properties.name,
+                          icon: item.properties.icon || '🛗',
+                          coords: item.geometry.coordinates,
+                          isPaid: item.properties.isPaidZone,
+                          isElevator: !!item.properties.isElevator,
+                          levels: item.properties.levels
+                        });
+                        if (item.properties.isElevator) {
+                          setActiveElevator({
+                            name: item.properties.name,
+                            coords: item.geometry.coordinates,
+                            levels: item.properties.levels,
+                            isPaid: item.properties.isPaidZone
+                          });
+                        }
+                      }
+                      setIsFlipped(false);
+                    }}
+                    style={{
+                      background: '#1e293b', padding: '8px 12px', borderRadius: '12px',
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer',
+                      borderLeft: `4px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 'bold', fontSize: '0.88rem' }}>{item.properties.icon} {item.properties.name}</div>
+                      <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>
+                        {item.properties.kind} • {item.properties.isPaidZone ? '🎟️ Paid Zone' : '🆓 Free Zone'}
+                        {accessTag ? ` • ${accessTag.label}` : ''}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap' }}>Route →</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
     </div>
