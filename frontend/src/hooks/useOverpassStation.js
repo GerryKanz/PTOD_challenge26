@@ -251,12 +251,14 @@ const fetchOverpass = async (stationKey) => {
 const fetchStationCongestion = async (stationKey) => {
   const { apiName } = STATIONS[stationKey] || STATIONS.tokyo;
   try {
-    const res = await fetch(`http://localhost:8000/stations/JR-East/${apiName}`);
+    const res = await fetch(`/api/v1/stations/JR-East/${apiName}`);
     if (!res.ok) throw new Error('Offline');
-    return await res.json();
+    const payload = await res.json();
+    return { ...payload, isLive: true };
   } catch {
     const isBusyHub = ['tokyo', 'shinjuku', 'shibuya'].includes(stationKey);
     return {
+      isLive: false,
       name: { en: apiName, ja: apiName },
       operator: { code: 'JR-East', name: 'JR East / Tokyo Metro' },
       congestion: {
