@@ -49,6 +49,7 @@ const DECK_MATERIAL = {
 
 export default function StationMap() {
   const [station, setStation] = useState('tokyo');
+  const [selectedOperator, setSelectedOperator] = useState('JR-East');
   const [selectedFloor, setSelectedFloor] = useState('0');
   const [isZenMode, setIsZenMode] = useState(false);
   const [isHeadsUp, setIsHeadsUp] = useState(false);
@@ -77,7 +78,7 @@ export default function StationMap() {
   const lmPeekTimerRef = useRef(null);
 
   const { data } = useOverpassStation(station);
-  const { data: stationDetail } = useStationCongestion(station);
+  const { data: stationDetail } = useStationCongestion(station,selectedOperator);
   const floorsToDisplay = data?.floors || STATIONS[station].defaultFloors;
 
   const triggerPuckPeek = () => {
@@ -553,9 +554,14 @@ export default function StationMap() {
     return '🟢';
   };
 
-  // Initialize MapLibre + deck.gl 3D Overlay
+  // Initialize MapLibre + deck.gl 3D overlay
   useEffect(() => {
     const triggerRedraw = () => setCameraTick((t) => t + 1);
+
+    // Allow heads-up on manual user rotation
+    const handleManualRotate = (e) => {
+      if (e?.originalEvent) setIsHeadsUp(false);
+    };
 
     if (!mapRef.current) {
       const [lat, lon] = STATIONS.tokyo.coords;
@@ -583,6 +589,7 @@ export default function StationMap() {
     }
 
     const map = mapRef.current;
+    map.on('rotatestart', handleManualRotate);
     map.on('move', triggerRedraw);
     map.on('rotate', triggerRedraw);
     map.on('zoom', triggerRedraw);
@@ -590,6 +597,7 @@ export default function StationMap() {
     triggerRedraw();
 
     return () => {
+      map.off('rotatestart', handleManualRotate);
       map.off('move', triggerRedraw);
       map.off('rotate', triggerRedraw);
       map.off('zoom', triggerRedraw);
@@ -612,7 +620,7 @@ export default function StationMap() {
     });
   }, [station, selectedFloor]);
 
-  // Tap ANYWHERE on the map to move your blue puck
+  // Tap anywhere on the map to move the blue dot
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -658,7 +666,7 @@ export default function StationMap() {
     };
   }, [selectedFloor]);
 
-  // Smart Direct-Hop Route + True-Path Landmark Filter + Ambient Floor Landmarks
+  // Finds the fastest direct route, shows landmarks along the way, and displays nearby floor points of interest
   const { activeRoutePoints, icGateCrossCoord, routeBreadcrumbs, floorLandmarksGeo, headingSummary } = useMemo(() => {
     const [stLat, stLon] = STATIONS[station].coords;
     const floorKey = selectedFloor === 'ALL' ? '0' : selectedFloor;
@@ -727,7 +735,7 @@ export default function StationMap() {
     };
   }, [startSpot, targetDest, station, selectedFloor]);
 
-  // Step 3: Heads-Up Auto-Rotate — rotates 3D camera so your walking path points straight UP
+  // Automatically turns the 3D map so the direction you are walking always points straight ahead
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !isHeadsUp || !activeRoutePoints || activeRoutePoints.length < 2) return;
@@ -737,9 +745,13 @@ export default function StationMap() {
       activeRoutePoints.find((pt) => Math.hypot(pt[0] - origin[0], pt[1] - origin[1]) > 0.00012) ||
       activeRoutePoints[activeRoutePoints.length - 1];
 
-    const targetBearing = getRouteBearing(origin, nextTurn);
+    const rawTarget = getRouteBearing(origin, nextTurn);
+    const current = map.getBearing();
+    const shortestBearing = current + ((((rawTarget - current) % 360) + 540) % 360) - 180;
+
     map.easeTo({
-      bearing: targetBearing,
+      center: origin,
+      bearing: shortestBearing,
       pitch: 60,
       duration: 650
     });
@@ -925,7 +937,7 @@ export default function StationMap() {
     loadoutMode
   ]);
 
-  // 60fps Animated 3D TripsLayer Light Stream
+  // Smoothly animated glowing trail showing movement along the 3D path
   useEffect(() => {
     const overlay = deckOverlayRef.current;
     if (!overlay || !activeRoutePoints) return;
@@ -1288,14 +1300,17 @@ export default function StationMap() {
       });
     }
 
-    // Step 4: Sticky Edge-of-Screen Exit & Off-Screen Target Magnet Arrows
+    // Arrows pinned to the edges of the screen pointing toward exits and destinations currently out of view
     const magnets = [];
+    const magnetBoxes = [];
+    const isNarrow = w < 600;
     const cx = w / 2;
     const cy = h / 2;
-    const minX = 82;
-    const maxX = Math.max(minX + 60, rightSafeEdge - 72);
-    const minY = 122;
-    const maxY = Math.max(minY + 60, h - 225);
+    const minX = isNarrow ? 74 : 84;
+    const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 64 : 74));
+    const hasTallTopHud = Boolean(targetDest || activeElevator);
+    const minY = hasTallTopHud ? (isNarrow ? 212 : 196) : 118;
+    const maxY = Math.max(minY + 60, h - (isNarrow ? 275 : 242));
 
     const candidateTargets = [];
     if (targetDest) {
@@ -1321,7 +1336,7 @@ export default function StationMap() {
     const offScreen = candidateTargets
       .map((item) => {
         const p = projectPt(item.coords[0], item.coords[1]);
-        const isOff = p.x < 18 || p.x > w - 18 || p.y < 88 || p.y > h - 195;
+        const isOff = p.x < 18 || p.x > w - 18 || p.y < minY - 24 || p.y > maxY + 24;
         const distM = metersBetween(refCoords, item.coords);
         return { ...item, p, isOff, distM };
       })
@@ -1341,20 +1356,25 @@ export default function StationMap() {
       let mx = cx + dx * t;
       let my = cy + dy * t;
       const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const shortLabel = item.label.length > 20 ? `${item.label.slice(0, 19)}…` : item.label;
+      const wBox = Math.min(172, Math.max(110, shortLabel.length * 6.2 + 52));
+      const hBox = 30;
 
-      magnets.forEach((prev) => {
-        if (Math.hypot(mx - prev.x, my - prev.y) < 42) {
-          if (Math.abs(mx - minX) < 10 || Math.abs(mx - maxX) < 10) {
-            my = Math.max(minY, Math.min(maxY, my + 38));
-          } else {
-            mx = Math.max(minX, Math.min(maxX, mx + 125));
-          }
+      for (let tries = 0; tries < 5; tries++) {
+        const cand = { x1: mx - wBox / 2, y1: my - hBox / 2, x2: mx + wBox / 2, y2: my + hBox / 2 };
+        if (!magnetBoxes.some((prev) => boxesOverlap(cand, prev, 6))) break;
+        if (Math.abs(mx - minX) < 12 || Math.abs(mx - maxX) < 12) {
+          my = Math.max(minY, Math.min(maxY, my + 36));
+        } else {
+          mx = Math.max(minX, Math.min(maxX, mx + wBox + 10));
         }
-      });
+      }
+
+      magnetBoxes.push({ x1: mx - wBox / 2, y1: my - hBox / 2, x2: mx + wBox / 2, y2: my + hBox / 2 });
 
       magnets.push({
         id: item.id,
-        label: item.label.length > 20 ? `${item.label.slice(0, 19)}…` : item.label,
+        label: shortLabel,
         coords: item.coords,
         distM: item.distM,
         isDest: item.isDest,
@@ -1377,6 +1397,7 @@ export default function StationMap() {
     pointFacilities,
     startSpot,
     targetDest,
+    activeElevator,
     exitBadges,
     sideSigns,
     roomLabels,
@@ -1429,12 +1450,30 @@ export default function StationMap() {
       <button
         className={`heads-up-pill ${isHeadsUp ? 'active' : ''}`}
         title="Auto-rotate map so your walking route always points straight up"
-        onClick={() => setIsHeadsUp((prev) => !prev)}
+        onClick={() => {
+          const nextState = !isHeadsUp;
+          setIsHeadsUp(nextState);
+          if (nextState && !targetDest && pointFacilities.length > 0) {
+            const candidate =
+              pointFacilities.find((f) => f.properties.isElevator) ||
+              pointFacilities.find((f) => f.properties.isFacility);
+            if (candidate) {
+              setTargetDest({
+                name: candidate.properties.name,
+                icon: candidate.properties.icon || '🛗',
+                coords: candidate.geometry.coordinates,
+                isPaid: candidate.properties.isPaidZone,
+                isElevator: !!candidate.properties.isElevator,
+                levels: candidate.properties.levels
+              });
+            }
+          }
+        }}
       >
         {isHeadsUp ? '🧭 Heads-Up ON' : '🧭 Heads-Up'}
       </button>
 
-      {/* SLIM VERTICAL DEPTH LADDER ON RIGHT EDGE (Sole Floor Switcher) */}
+      {/* Slim vertical floor selector along the right edge of the screen */}
       <div className="depth-ladder" aria-label="Station floor depth ladder">
         <button
           className={`depth-rung all-rung ${selectedFloor === 'ALL' ? 'active' : ''}`}
@@ -1465,7 +1504,7 @@ export default function StationMap() {
         })}
       </div>
 
-      {/* TOP LOCATION, COMPASS HEADING & ROUTE HUD */}
+      {/* Top status bar showing your current location, compass direction, and route info */}
       <div style={{
         position: 'absolute', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: 999,
         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', width: '72%', maxWidth: '500px'
@@ -1619,14 +1658,14 @@ export default function StationMap() {
         )}
       </div>
 
-      {/* LAYER 1: Real Carto Dark Matter Basemap + deck.gl 3D WebGL2 Engine */}
+      {/* LAYER 1: Dark-mode background map and 3D building rendering engine */}
       <div
         ref={mapContainerRef}
         className={isRidingCab ? 'elevator-cab-riding' : ''}
         style={{ position: 'relative', zIndex: 2, height: '100vh', width: '100%' }}
       />
 
-      {/* LAYER 2: HUD SVG Overlay (Flashlight Beam + Liquid-Light Ribbon + Dodged Leader Lines) */}
+      {/* LAYER 2: On-screen navigation graphics (direction cone, glowing route line, and non-overlapping pointer lines) */}
       <svg
         data-tick={cameraTick}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 3, pointerEvents: 'none' }}
@@ -1724,7 +1763,7 @@ export default function StationMap() {
         ))}
       </svg>
 
-      {/* LAYER 3: Dynamic Side Signs + Dodged Room Labels + Bilingual Landmarks + Sticky Edge Magnets */}
+      {/* LAYER 3: Floating signs, non-overlapping room names, bilingual station landmarks, and screen-edge direction arrows */}
       <div style={{ position: 'absolute', inset: 0, zIndex: 4, pointerEvents: 'none', overflow: 'hidden' }}>
         {placedSideSigns.map((side) => (
           <div
@@ -1838,7 +1877,7 @@ export default function StationMap() {
           );
         })}
 
-        {/* Step 4: Sticky Edge-of-Screen Exit & Destination Magnet Arrows */}
+        {/* Arrows pinned to the edges of the screen pointing toward exits and your destination */}
         {edgeMagnets.map((mag) => (
           <div
             key={mag.id}
@@ -1855,7 +1894,11 @@ export default function StationMap() {
               title={`Tap to pan toward ${mag.label} (~${mag.distM}m)`}
               onClick={(e) => {
                 e.stopPropagation();
-                mapRef.current?.easeTo({ center: mag.coords, duration: 550 });
+                mapRef.current?.easeTo({
+                  center: mag.coords,
+                  zoom: Math.max(mapRef.current.getZoom(), 17.15),
+                  duration: 550
+                });
               }}
             >
               <span
@@ -1887,7 +1930,12 @@ export default function StationMap() {
               ✕ Close Drawer
             </button>
           </div>
-          <StationDetail operator="JR-East" name={STATIONS[station].apiName} />
+          <StationDetail
+            operator={selectedOperator}
+            name={STATIONS[station].apiName}
+            availableOperators={STATIONS[station].operators || ['JR-East']}
+            onSelectOperator={setSelectedOperator}
+          />
         </div>
       )}
 
@@ -1909,11 +1957,35 @@ export default function StationMap() {
                   color: 'white', padding: '7px 12px', borderRadius: '12px', fontSize: '0.78rem', fontWeight: 'bold', cursor: 'pointer'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                   <span>{translatedLineAlert}</span>
-                  <span className={`data-source-badge ${stationDetail.isLive ? 'live' : 'demo'}`}>
-                    {stationDetail.isLive ? '● LIVE ODPT' : '○ DEMO'}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {(STATIONS[station].operators || []).length > 1 &&
+                      STATIONS[station].operators.map((opCode) => (
+                        <button
+                          key={opCode}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOperator(opCode);
+                          }}
+                          style={{
+                            background: selectedOperator === opCode ? '#38bdf8' : 'rgba(15,23,42,0.75)',
+                            color: selectedOperator === opCode ? '#0f172a' : '#e2e8f0',
+                            border: '1px solid rgba(255,255,255,0.35)',
+                            borderRadius: '999px',
+                            padding: '1px 7px',
+                            fontSize: '0.66rem',
+                            fontWeight: 900,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {opCode}
+                        </button>
+                      ))}
+                    <span className={`data-source-badge ${stationDetail.isLive ? 'live' : 'demo'}`}>
+                      {stationDetail.isLive ? '● LIVE ODPT' : '○ DEMO'}
+                    </span>
+                  </div>
                 </div>
                 <div style={{ opacity: 0.9, marginTop: '2px' }}>
                   {stationDetail.congestion?.live_delay_minutes
@@ -1968,7 +2040,14 @@ export default function StationMap() {
                 <button
                   key={key}
                   className={`station-pill ${station === key ? 'active' : ''}`}
-                  onClick={() => { setStation(key); setSelectedFloor('0'); setEscapeActive(false); setTargetDest(null); setActiveElevator(null); }}
+                  onClick={() => {
+                    setStation(key);
+                    setSelectedOperator('JR-East');
+                    setSelectedFloor('0');
+                    setEscapeActive(false);
+                    setTargetDest(null);
+                    setActiveElevator(null);
+                  }}
                 >
                   {info.name}
                 </button>

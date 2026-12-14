@@ -4,41 +4,47 @@ export const STATIONS = {
   tokyo: {
     name: 'Tokyo', apiName: 'Tokyo', coords: [35.6812, 139.7671],
     bbox: '35.679,139.765,35.683,139.769',
-    defaultFloors: ['1', '0', '-1', '-2', '-3', '-4', '-5']
+    defaultFloors: ['1', '0', '-1', '-2', '-3', '-4', '-5'],
+    operators: ['JR-East']
   },
   shinjuku: {
     name: 'Shinjuku', apiName: 'Shinjuku', coords: [35.6896, 139.7006],
     bbox: '35.688,139.699,35.691,139.702',
-    defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5']
+    defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5'],
+    operators: ['JR-East', 'Keio', 'Odakyu']
   },
   shibuya: {
     name: 'Shibuya', apiName: 'Shibuya', coords: [35.6580, 139.7016],
     bbox: '35.656,139.699,35.660,139.704',
-    defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5']
+    defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5'],
+    operators: ['JR-East', 'Tokyu', 'Keio']
   },
   ikebukuro: {
     name: 'Ikebukuro', apiName: 'Ikebukuro', coords: [35.7295, 139.7109],
     bbox: '35.728,139.709,35.731,139.712',
-    defaultFloors: ['1', '0', '-1', '-2', '-3']
+    defaultFloors: ['1', '0', '-1', '-2', '-3'],
+    operators: ['JR-East', 'Tobu', 'Seibu']
   },
   ueno: {
     name: 'Ueno', apiName: 'Ueno', coords: [35.7141, 139.7774],
     bbox: '35.712,139.775,35.716,139.779',
-    defaultFloors: ['2', '1', '0', '-1', '-2', '-3']
+    defaultFloors: ['2', '1', '0', '-1', '-2', '-3'],
+    operators: ['JR-East']
   },
 };
 
 export const translateOdptStatus = (jpStatus, railway) => {
   const safeStatus = jpStatus || '';
   const safeRailway = railway || '';
-  const lineName = safeRailway.replace('JR-East.', '').replace(/([A-Z])/g, ' $1').trim();
+  const rawLine = safeRailway.includes('.') ? safeRailway.split('.').pop() : safeRailway;
+  const lineName = rawLine.replace(/([A-Z])/g, ' $1').trim();
   if (!safeStatus || safeStatus.includes('平常')) return `🟢 ${lineName || 'All Lines'}: Normal Service`;
   if (safeStatus.includes('遅延')) return `⚠️ ${lineName || 'Line'} Delayed — Crowds Building`;
   if (safeStatus.includes('見合わせ')) return `🛑 ${lineName || 'Line'} Suspended — Use Surface Exits`;
   return `ℹ️ ${lineName}: ${safeStatus}`;
 };
 
-// Helper to create a simple rectangle polygon
+// Adds rectangle polygon builder helper
 const makeRect = (lon1, lat1, lon2, lat2) => [[
   [lon1, lat1], [lon2, lat1], [lon2, lat2], [lon1, lat2], [lon1, lat1]
 ]];
@@ -54,7 +60,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
     const floorLabel = n === 0 ? '1F' : n > 0 ? `${n + 1}F` : `B${Math.abs(n)}F`;
     const shift = (Math.abs(n) % 2 === 1 ? 1 : -1) * 0.00018;
 
-    // Terminal Building Floorplate (Dark Architectural Blueprint Base)
+    // Base layer: Terminal building floorplate (dark blueprint style)
     const fw = isUnderground ? 0.0015 : 0.0013;
     const fh = isUnderground ? 0.0011 : 0.0014;
     features.push({
@@ -68,7 +74,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
     });
 
     if (!isUnderground) {
-      // SURFACE & UPPER FLOORS (1F, 2F, 3F): North-South Parallel Train Platforms + Gate Wings
+      // Upper levels (1F-3F): North-south platforms & gate wings
       features.push(
         {
           type: 'Feature',
@@ -108,7 +114,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
         }
       );
     } else {
-      // UNDERGROUND FLOORS (B1F to B5F): East-West Subway Halls & Transfer Concourses
+      // Underground levels (B1F-B5F): East-west subway halls & concourses
       features.push(
         {
           type: 'Feature',
@@ -140,7 +146,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
       );
     }
 
-    // Step-Free Interior Walkway Corridor
+    // Navigation: Step-free interior walkway corridor
     features.push({
       type: 'Feature',
       properties: {
@@ -156,7 +162,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
       }
     });
 
-    // Four Corner Facilities (Slope, Escalator, Lockers, Baby Room)
+    // Facilities: Corner amenities (slope, escalator, lockers, baby room)
     features.push(
       {
         type: 'Feature',
@@ -181,7 +187,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
     );
   });
 
-  // Multi-Floor Elevators, Sonar Pulses & 1-Tap Escape Route
+  // Interactive overlays: Multi-floor elevators, sonar pulses & 1-tap escape route
   features.push(
     {
       type: 'Feature',
@@ -248,38 +254,82 @@ const fetchOverpass = async (stationKey) => {
   }
 };
 
-const fetchStationCongestion = async (stationKey) => {
-  const { apiName } = STATIONS[stationKey] || STATIONS.tokyo;
+const fetchStationCongestion = async (stationKey, operator = 'JR-East') => {
+  const stationObj = STATIONS[stationKey];
+  const apiName = stationObj ? stationObj.apiName : stationKey;
   try {
-    const res = await fetch(`/api/v1/stations/JR-East/${apiName}`);
+    const res = await fetch(`/api/v1/stations/${encodeURIComponent(operator)}/${encodeURIComponent(apiName)}`);
     if (!res.ok) throw new Error('Offline');
     const payload = await res.json();
     return { ...payload, isLive: true };
   } catch {
-    const isBusyHub = ['tokyo', 'shinjuku', 'shibuya'].includes(stationKey);
+    const isBusyHub = ['tokyo', 'shinjuku', 'shibuya'].includes((stationKey || '').toLowerCase());
     return {
       isLive: false,
       name: { en: apiName, ja: apiName },
-      operator: { code: 'JR-East', name: 'JR East / Tokyo Metro' },
+      operator: { code: operator, name: operator },
+      railways: [],
       congestion: {
         passengers_per_day: stationKey === 'shinjuku' ? 750000 : stationKey === 'shibuya' ? 680000 : 450000,
+        includes_alighting: true,
         survey_year: 2024,
         busy_level: isBusyHub ? 'busy' : 'normal',
         live_delay_minutes: stationKey === 'tokyo' ? 10 : stationKey === 'shibuya' ? 5 : null
       },
       service_status: stationKey === 'tokyo'
-        ? [{ railway: 'JR-East.ChuoRapid', status: '遅延', text: 'Chuo Line Delayed (+10m)' }]
+        ? [{ railway: `${operator}.ChuoRapid`, status: '遅延', text: 'Chuo Line Delayed (+10m)' }]
         : stationKey === 'shibuya'
-        ? [{ railway: 'JR-East.Yamanote', status: '遅延', text: 'Hachiko Gate Crowded (+5m)' }]
-        : [{ railway: 'JR-East.Yamanote', status: '平常運転', text: 'Normal Service' }],
-      facilities: []
+        ? [{ railway: `${operator}.Yamanote`, status: '遅延', text: 'Hachiko Gate Crowded (+5m)' }]
+        : [{ railway: `${operator}.Yamanote`, status: '平常運転', text: 'Normal Service' }],
+      facilities: null,
+      notes: []
     };
   }
 };
 
-export const useStationCongestion = (stationKey) => useQuery({
-  queryKey: ['congestion', stationKey],
-  queryFn: () => fetchStationCongestion(stationKey),
+export const useStationCongestion = (stationKey, operator = 'JR-East') => useQuery({
+  queryKey: ['congestion', stationKey, operator],
+  queryFn: () => fetchStationCongestion(stationKey, operator),
+  staleTime: 1000 * 60 * 2,
+});
+
+export const useOdptOperators = () => useQuery({
+  queryKey: ['odpt-operators'],
+  queryFn: async () => {
+    const res = await fetch('/api/v1/operators');
+    if (!res.ok) throw new Error('Offline');
+    return res.json();
+  },
+  placeholderData: [
+    { code: 'JR-East', name: 'JR East' },
+    { code: 'Tobu', name: 'Tobu' },
+    { code: 'Tokyu', name: 'Tokyu' },
+    { code: 'Seibu', name: 'Seibu' },
+    { code: 'Keikyu', name: 'Keikyu' },
+    { code: 'Keio', name: 'Keio' },
+    { code: 'Odakyu', name: 'Odakyu' },
+    { code: 'Sotetsu', name: 'Sotetsu' }
+  ],
+  staleTime: 1000 * 60 * 60,
+});
+
+export const useOperatorMapStations = (operator = 'JR-East') => useQuery({
+  queryKey: ['odpt-map-stations', operator],
+  queryFn: async () => {
+    const res = await fetch(`/api/v1/map/stations?operator=${encodeURIComponent(operator)}`);
+    if (!res.ok) throw new Error('Offline');
+    return res.json();
+  },
+  staleTime: 1000 * 60 * 30,
+});
+
+export const useNetworkServiceStatus = () => useQuery({
+  queryKey: ['odpt-network-status'],
+  queryFn: async () => {
+    const res = await fetch('/api/v1/service-status');
+    if (!res.ok) throw new Error('Offline');
+    return res.json();
+  },
   staleTime: 1000 * 60 * 2,
 });
 
