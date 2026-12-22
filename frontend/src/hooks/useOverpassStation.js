@@ -1,47 +1,87 @@
 import { useQuery } from '@tanstack/react-query';
 
+export const FLAGSHIP_KEYS = ['tokyo', 'shinjuku', 'shibuya', 'ikebukuro', 'ueno'];
+
 export const STATIONS = {
   tokyo: {
-    name: 'Tokyo', apiName: 'Tokyo', coords: [35.6812, 139.7671],
+    name: 'Tokyo', nameJa: '東京', apiName: 'Tokyo', coords: [35.6812, 139.7671],
     bbox: '35.679,139.765,35.683,139.769',
     defaultFloors: ['1', '0', '-1', '-2', '-3', '-4', '-5'],
     operators: ['JR-East']
   },
   shinjuku: {
-    name: 'Shinjuku', apiName: 'Shinjuku', coords: [35.6896, 139.7006],
+    name: 'Shinjuku', nameJa: '新宿', apiName: 'Shinjuku', coords: [35.6896, 139.7006],
     bbox: '35.688,139.699,35.691,139.702',
     defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5'],
     operators: ['JR-East', 'Keio', 'Odakyu']
   },
   shibuya: {
-    name: 'Shibuya', apiName: 'Shibuya', coords: [35.6580, 139.7016],
+    name: 'Shibuya', nameJa: '渋谷', apiName: 'Shibuya', coords: [35.6580, 139.7016],
     bbox: '35.656,139.699,35.660,139.704',
     defaultFloors: ['2', '1', '0', '-1', '-2', '-3', '-4', '-5'],
     operators: ['JR-East', 'Tokyu', 'Keio']
   },
   ikebukuro: {
-    name: 'Ikebukuro', apiName: 'Ikebukuro', coords: [35.7295, 139.7109],
+    name: 'Ikebukuro', nameJa: '池袋', apiName: 'Ikebukuro', coords: [35.7295, 139.7109],
     bbox: '35.728,139.709,35.731,139.712',
     defaultFloors: ['1', '0', '-1', '-2', '-3'],
     operators: ['JR-East', 'Tobu', 'Seibu']
   },
   ueno: {
-    name: 'Ueno', apiName: 'Ueno', coords: [35.7141, 139.7774],
+    name: 'Ueno', nameJa: '上野', apiName: 'Ueno', coords: [35.7141, 139.7774],
     bbox: '35.712,139.775,35.716,139.779',
     defaultFloors: ['2', '1', '0', '-1', '-2', '-3'],
     operators: ['JR-East']
   },
 };
 
+// Registers any of the 1,300 ODPT stations immediately for 3D maps & Overpass bbox to work seamlessly
+export const registerDynamicStation = (feature) => {
+  const p = feature?.properties || {};
+  const [lon, lat] = feature?.geometry?.coordinates || [139.7671, 35.6812];
+  const operator = p.operator || 'JR-East';
+  const apiName = p.name || p.name_en || 'Tokyo';
+  const lowered = apiName.toLowerCase();
+
+  // Recycle 3D multi-floor blueprints if it matches one of the 5 major hubs
+  if (FLAGSHIP_KEYS.includes(lowered)) {
+    if (!STATIONS[lowered].operators.includes(operator)) {
+      STATIONS[lowered].operators = [...STATIONS[lowered].operators, operator];
+    }
+    return { stationKey: lowered, operator };
+  }
+
+  const stationKey = `${operator.toLowerCase()}:${lowered}`;
+  if (!STATIONS[stationKey]) {
+    const dLat = 0.0018;
+    const dLon = 0.0020;
+    STATIONS[stationKey] = {
+      name: p.name_en || apiName,
+      nameJa: p.name_ja || '',
+      apiName,
+      coords: [lat, lon],
+      bbox: `${(lat - dLat).toFixed(4)},${(lon - dLon).toFixed(4)},${(lat + dLat).toFixed(4)},${(lon + dLon).toFixed(4)}`,
+      defaultFloors: ['1', '0', '-1'],
+      operators: [operator],
+      busyLevel: p.busy_level || 'normal',
+      passengersPerDay: p.passengers_per_day || null,
+      isDynamic: true
+    };
+  }
+  return { stationKey, operator };
+};
+
 export const translateOdptStatus = (jpStatus, railway) => {
-  const safeStatus = jpStatus || '';
-  const safeRailway = railway || '';
-  const rawLine = safeRailway.includes('.') ? safeRailway.split('.').pop() : safeRailway;
-  const lineName = rawLine.replace(/([A-Z])/g, ' $1').trim();
+  const safeStatus = (jpStatus || '').trim();
+  const safeRailway = (railway || '').trim();
+  const rawLine = safeRailway.replace(/^odpt\.Railway:/i, '').split('.').pop() || '';
+  const lineName = rawLine.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
   if (!safeStatus || safeStatus.includes('平常')) return `🟢 ${lineName || 'All Lines'}: Normal Service`;
-  if (safeStatus.includes('遅延')) return `⚠️ ${lineName || 'Line'} Delayed — Crowds Building`;
-  if (safeStatus.includes('見合わせ')) return `🛑 ${lineName || 'Line'} Suspended — Use Surface Exits`;
-  return `ℹ️ ${lineName}: ${safeStatus}`;
+  if (safeStatus.includes('見合わせ') || safeStatus.includes('運休')) {
+    return `🛑 ${lineName || 'Line'}: Service Suspended / Partial Disruption — ${safeStatus}`;
+  }
+  if (safeStatus.includes('遅延')) return `⚠️ ${lineName || 'Line'} Delayed — ${safeStatus}`;
+  return `ℹ️ ${lineName || 'Service Notice'}: ${safeStatus}`;
 };
 
 // Adds rectangle polygon builder helper
@@ -225,7 +265,7 @@ export const buildMultiFloorMap = (coords, floors, stationName) => {
 };
 
 const fetchOverpass = async (stationKey) => {
-  const { bbox, coords, defaultFloors, name } = STATIONS[stationKey];
+  const { bbox, coords, defaultFloors, name } = STATIONS[stationKey] || STATIONS.tokyo;
   const baseFeatures = buildMultiFloorMap(coords, defaultFloors, name);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -333,8 +373,53 @@ export const useNetworkServiceStatus = () => useQuery({
   staleTime: 1000 * 60 * 2,
 });
 
+export const useAllOdptStations = () => useQuery({
+  queryKey: ['odpt-all-stations'],
+  queryFn: async () => {
+    const opRes = await fetch('/api/v1/operators');
+    if (!opRes.ok) throw new Error('Offline');
+    const ops = await opRes.json();
+
+    const settled = await Promise.allSettled(
+      ops.map(async (op) => {
+        const res = await fetch(`/api/v1/map/stations?operator=${encodeURIComponent(op.code)}`);
+        if (!res.ok) return [];
+        const geo = await res.json();
+        return geo.features || [];
+      })
+    );
+
+    const merged = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    return merged.sort((a, b) => {
+      const diff = (b.properties?.passengers_per_day || 0) - (a.properties?.passengers_per_day || 0);
+      if (diff !== 0) return diff;
+      return (a.properties?.name_en || a.properties?.name || '').localeCompare(
+        b.properties?.name_en || b.properties?.name || ''
+      );
+    });
+  },
+  placeholderData: () =>
+    FLAGSHIP_KEYS.map((key) => {
+      const s = STATIONS[key];
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [s.coords[1], s.coords[0]] },
+        properties: {
+          operator: s.operators[0],
+          name: s.apiName,
+          name_en: s.name,
+          name_ja: s.nameJa,
+          busy_level: ['tokyo', 'shinjuku', 'shibuya'].includes(key) ? 'busy' : 'normal',
+          passengers_per_day: null
+        }
+      };
+    }),
+  staleTime: 1000 * 60 * 60,
+});
+
 export const useOverpassStation = (stationKey) => {
-  const { coords, defaultFloors, name } = STATIONS[stationKey];
+  const info = STATIONS[stationKey] || STATIONS.tokyo;
+  const { coords, defaultFloors, name } = info;
   return useQuery({
     queryKey: ['overpass', stationKey],
     queryFn: () => fetchOverpass(stationKey),

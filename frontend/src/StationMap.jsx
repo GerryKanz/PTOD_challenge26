@@ -7,7 +7,16 @@ import { PolygonLayer, PathLayer, ColumnLayer, ScatterplotLayer, TextLayer } fro
 import { TripsLayer } from '@deck.gl/geo-layers';
 import './MapStyles.css';
 import StationDetail from './StationDetail';
-import { STATIONS, useOverpassStation, useStationCongestion, translateOdptStatus } from './hooks/useOverpassStation';
+import {
+  STATIONS,
+  FLAGSHIP_KEYS,
+  registerDynamicStation,
+  useOverpassStation,
+  useStationCongestion,
+  useAllOdptStations,
+  useOdptOperators,
+  translateOdptStatus
+} from './hooks/useOverpassStation';
 import {
   FILTER_CHIPS,
   LOADOUT_MODES,
@@ -50,6 +59,11 @@ const DECK_MATERIAL = {
 export default function StationMap() {
   const [station, setStation] = useState('tokyo');
   const [selectedOperator, setSelectedOperator] = useState('JR-East');
+  const [isHubCollapsed, setIsHubCollapsed] = useState(true);
+  const [expandAlertText, setExpandAlertText] = useState(false);
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpFilter, setSearchOpFilter] = useState('ALL');
   const [selectedFloor, setSelectedFloor] = useState('0');
   const [isZenMode, setIsZenMode] = useState(false);
   const [isHeadsUp, setIsHeadsUp] = useState(false);
@@ -79,6 +93,54 @@ export default function StationMap() {
 
   const { data } = useOverpassStation(station);
   const { data: stationDetail } = useStationCongestion(station,selectedOperator);
+
+const { data: allOdptStations = [] } = useAllOdptStations();
+  const { data: odptOperators = [] } = useOdptOperators();
+
+  // Auto-collapse bottom controls to Peek Mode whenever an active route starts
+  useEffect(() => {
+    if (targetDest) setIsHubCollapsed(true);
+  }, [targetDest]);
+
+  // Close search overlay by pressing 'Escape' key
+  useEffect(() => {
+    if (!showSearchModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowSearchModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSearchModal]);
+
+  const filteredStations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allOdptStations
+      .filter((feat) => {
+        const p = feat.properties || {};
+        if (searchOpFilter !== 'ALL' && p.operator !== searchOpFilter) return false;
+        if (!q) return true;
+        return (
+          (p.name_en || '').toLowerCase().includes(q) ||
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.name_ja || '').toLowerCase().includes(q) ||
+          (p.operator || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 25);
+  }, [allOdptStations, searchQuery, searchOpFilter]);
+
+  const handleSelectStation = (stationKey, operatorCode = 'JR-East') => {
+    setStation(stationKey);
+    setSelectedOperator(operatorCode);
+    setSelectedFloor('0');
+    setEscapeActive(false);
+    setTargetDest(null);
+    setActiveElevator(null);
+    setExpandAlertText(false);
+    setShowSearchModal(false);
+    setSearchQuery('');
+  };
+
   const floorsToDisplay = data?.floors || STATIONS[station].defaultFloors;
 
   const triggerPuckPeek = () => {
@@ -558,7 +620,7 @@ export default function StationMap() {
   useEffect(() => {
     const triggerRedraw = () => setCameraTick((t) => t + 1);
 
-    // Allow heads-up on manual user rotation
+    // Allow for heads-up on manual user rotation
     const handleManualRotate = (e) => {
       if (e?.originalEvent) setIsHeadsUp(false);
     };
@@ -620,7 +682,7 @@ export default function StationMap() {
     });
   }, [station, selectedFloor]);
 
-  // Tap anywhere on the map to move the blue dot
+  // Tap/click anywhere on the map to set the blue dot
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -757,7 +819,7 @@ export default function StationMap() {
     });
   }, [isHeadsUp, activeRoutePoints]);
 
-  // Build Base 3D WebGL Layers
+  // Build base 3D WebGL layers
   useEffect(() => {
     const overlay = deckOverlayRef.current;
     if (!overlay) return;
@@ -937,7 +999,7 @@ export default function StationMap() {
     loadoutMode
   ]);
 
-  // Smoothly animated glowing trail showing movement along the 3D path
+  // Animated glowing trail showing movement along the 3D path
   useEffect(() => {
     const overlay = deckOverlayRef.current;
     if (!overlay || !activeRoutePoints) return;
@@ -1310,7 +1372,8 @@ export default function StationMap() {
     const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 64 : 74));
     const hasTallTopHud = Boolean(targetDest || activeElevator);
     const minY = hasTallTopHud ? (isNarrow ? 212 : 196) : 118;
-    const maxY = Math.max(minY + 60, h - (isNarrow ? 275 : 242));
+   const bottomReserve = isHubCollapsed ? (isNarrow ? 148 : 134) : (isNarrow ? 275 : 242);
+    const maxY = Math.max(minY + 60, h - bottomReserve);
 
     const candidateTargets = [];
     if (targetDest) {
@@ -1398,6 +1461,7 @@ export default function StationMap() {
     startSpot,
     targetDest,
     activeElevator,
+    isHubCollapsed,
     exitBadges,
     sideSigns,
     roomLabels,
@@ -1426,7 +1490,7 @@ export default function StationMap() {
 
   return (
     <div className={`map-wrapper ${isZenMode ? 'zen-mode-active' : ''}`}>
-      {/* LIVE ROTATING COMPASS + HEADS-UP AUTO-ROTATE TOGGLE */}
+      {/* LIVE rotating compass + Heads-up Auto-rotate toggle */}
       <div
         className="compass-widget"
         title="Tap to align North Up"
@@ -1473,7 +1537,7 @@ export default function StationMap() {
         {isHeadsUp ? '🧭 Heads-Up ON' : '🧭 Heads-Up'}
       </button>
 
-      {/* Slim vertical floor selector along the right edge of the screen */}
+      {/* Compact vertical floor selector along the right edge of the screen */}
       <div className="depth-ladder" aria-label="Station floor depth ladder">
         <button
           className={`depth-rung all-rung ${selectedFloor === 'ALL' ? 'active' : ''}`}
@@ -1939,28 +2003,154 @@ export default function StationMap() {
         </div>
       )}
 
-      <div className="smart-hub-card">
+      {/* Dark Bilingual 1,300+ Station Search Model */}
+      {showSearchModal && (
+        <div className="station-search-backdrop" onClick={() => setShowSearchModal(false)}>
+          <div className="station-search-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="station-search-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+                <span style={{ fontSize: '1rem' }}>🔍</span>
+                <input
+                  type="text"
+                  autoFocus
+                  className="station-search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={`Search ${allOdptStations.length.toLocaleString()} stations (English, 日本語, or operator)...`}
+                />
+                {searchQuery && (
+                  <button className="station-search-clear" onClick={() => setSearchQuery('')}>✕</button>
+                )}
+              </div>
+              <button className="station-search-close" onClick={() => setShowSearchModal(false)}>Close</button>
+            </div>
+
+            {/* Operator Filter Strip */}
+            <div className="station-search-ops">
+              <button
+                className={`search-op-pill ${searchOpFilter === 'ALL' ? 'active' : ''}`}
+                onClick={() => setSearchOpFilter('ALL')}
+              >
+                All ({allOdptStations.length})
+              </button>
+              {odptOperators.map((op) => (
+                <button
+                  key={op.code}
+                  className={`search-op-pill ${searchOpFilter === op.code ? 'active' : ''}`}
+                  onClick={() => setSearchOpFilter(op.code)}
+                >
+                  {op.name}
+                </button>
+              ))}
+            </div>
+
+            {/* 3D Blueprint Hubs Quick Picks */}
+            {!searchQuery && searchOpFilter === 'ALL' && (
+              <div className="station-search-flagships">
+                <span className="flagship-label">⭐ 3D Flagship Hubs</span>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {FLAGSHIP_KEYS.map((key) => (
+                    <button
+                      key={key}
+                      className={`station-pill ${station === key ? 'active' : ''}`}
+                      onClick={() => handleSelectStation(key, STATIONS[key].operators[0])}
+                    >
+                      {STATIONS[key].name} ({STATIONS[key].nameJa})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Live Filtered Station Results */}
+            <div className="station-search-list">
+              {filteredStations.length === 0 ? (
+                <div style={{ padding: '24px 12px', textAlign: 'center', color: '#94a3b8', fontSize: '0.84rem' }}>
+                  No stations matched &ldquo;{searchQuery}&rdquo;. Try an English name, kanji, or switch operator to All.
+                </div>
+              ) : (
+                filteredStations.map((feat) => {
+                  const p = feat.properties;
+                  const busy = p.busy_level || 'normal';
+                  const busyDot = busy === 'busy' ? '🔴' : busy === 'quiet' ? '🟢' : '🟡';
+                  const isCurrent =
+                    STATIONS[station]?.apiName?.toLowerCase() === (p.name || '').toLowerCase() &&
+                    selectedOperator === p.operator;
+
+                  return (
+                    <button
+                      key={`${p.operator}-${p.name}`}
+                      className={`station-search-row ${isCurrent ? 'active' : ''}`}
+                      onClick={() => {
+                        const { stationKey, operator: opCode } = registerDynamicStation(feat);
+                        handleSelectStation(stationKey, opCode);
+                      }}
+                    >
+                      <div style={{ textAlign: 'left', minWidth: 0 }}>
+                        <div className="search-row-title">
+                          {p.name_en || p.name}
+                          {p.name_ja && <span className="search-row-ja">{p.name_ja}</span>}
+                        </div>
+                        <div className="search-row-sub">
+                          <span className="search-op-tag">{p.operator}</span>
+                          {p.passengers_per_day && (
+                            <span>{(p.passengers_per_day / 1000).toFixed(0)}k/day</span>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`search-busy-pill ${busy}`}>
+                        {busyDot} {busy.toUpperCase()}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className={`smart-hub-card ${isHubCollapsed && !isFlipped ? 'collapsed' : ''}`}>
         {!isFlipped ? (
           <>
+            {/* Slide-down / Expand arrow tab */}
+            <button
+              className="hub-collapse-tab"
+              onClick={() => setIsHubCollapsed((prev) => !prev)}
+              aria-expanded={!isHubCollapsed}
+            >
+              <span className="hub-grab-bar" />
+              <span>
+                {isHubCollapsed
+                  ? '⌃ Controls, Filters & Hubs'
+                  : '⌄ Slide Down for Full 3D Map'}
+              </span>
+            </button>
+
+            {/* Compact ODPT Live Alert Bar */}
             {stationDetail && (
               <div
                 className="congestion-banner"
-                onClick={() => {
-                  setSelectedFloor('0');
-                  setEscapeActive(true);
-                  setIsZenMode(true);
-                  const [lat, lon] = STATIONS[station].coords;
-                  setTargetDest({ name: '1F South Oasis', icon: '🌿', coords: [lon, lat - 0.00075], isPaid: false });
-                }}
+                onClick={() => setExpandAlertText((prev) => !prev)}
                 style={{
                   background: stationDetail.congestion?.live_delay_minutes ? '#dc2626' : '#0f172a',
-                  color: 'white', padding: '7px 12px', borderRadius: '12px', fontSize: '0.78rem', fontWeight: 'bold', cursor: 'pointer'
+                  color: 'white',
+                  padding: isHubCollapsed ? '6px 10px' : '7px 12px',
+                  borderRadius: '12px',
+                  fontSize: '0.76rem',
+                  fontWeight: 'bold',
+                  cursor: 'pointer'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                  <span>{translatedLineAlert}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    {(STATIONS[station].operators || []).length > 1 &&
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span
+                    className={`odpt-alert-text ${expandAlertText ? 'expanded' : isHubCollapsed ? 'single-line' : 'two-line'}`}
+                    title={translatedLineAlert}
+                  >
+                    {translatedLineAlert}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                    {!isHubCollapsed && (STATIONS[station].operators || []).length > 1 &&
                       STATIONS[station].operators.map((opCode) => (
                         <button
                           key={opCode}
@@ -1987,95 +2177,149 @@ export default function StationMap() {
                     </span>
                   </div>
                 </div>
-                <div style={{ opacity: 0.9, marginTop: '2px' }}>
-                  {stationDetail.congestion?.live_delay_minutes
-                    ? `⚠️ +${stationDetail.congestion.live_delay_minutes}m Delay — Tap Here for 1F Oasis Escape Route!`
-                    : `🟢 Smooth Flow (${(stationDetail.congestion?.busy_level || 'normal').toUpperCase()}) — Step-Free Clear`}
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '3px', opacity: 0.94 }}>
+                  <span style={{ fontSize: '0.73rem' }}>
+                    {stationDetail.congestion?.live_delay_minutes
+                      ? `⚠️ +${stationDetail.congestion.live_delay_minutes}m Delay`
+                      : `🟢 Smooth Flow (${(stationDetail.congestion?.busy_level || 'normal').toUpperCase()})`}
+                  </span>
+                  {stationDetail.congestion?.live_delay_minutes ? (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFloor('0');
+                        setEscapeActive(true);
+                        setIsZenMode(true);
+                        setIsHubCollapsed(true);
+                        const [lat, lon] = STATIONS[station].coords;
+                        setTargetDest({ name: '1F South Oasis', icon: '🌿', coords: [lon, lat - 0.00075], isPaid: false });
+                      }}
+                      style={{
+                        background: 'rgba(15,23,42,0.85)',
+                        color: '#6ee7b7',
+                        border: '1px solid #34d399',
+                        borderRadius: '999px',
+                        padding: '2px 9px',
+                        fontSize: '0.69rem',
+                        fontWeight: 900,
+                        cursor: 'pointer',
+                        flexShrink: 0
+                      }}
+                    >
+                      🌿 1F Oasis Escape
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: '0.68rem', opacity: 0.78 }}>
+                      {expandAlertText ? '▲ Less' : 'Tap for details'}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
 
-            <div className="loadout-strip" role="group" aria-label="Traveler accessibility loadout">
-              {LOADOUT_MODES.map((mode) => (
-                <button
-                  key={mode.id}
-                  className={`loadout-pill ${loadoutMode === mode.id ? 'active' : ''}`}
-                  onClick={() => setLoadoutMode(mode.id)}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="floor-strip">
+            {/* Always-Accessible Quick Search & Intel Row */}
+            <div className="peek-action-row">
               <button
-                onClick={() => { setActiveFilters([]); setTargetDest(null); setActiveElevator(null); }}
-                style={{
-                  background: activeFilters.length === 0 ? '#10b981' : '#1e293b',
-                  color: 'white', border: 'none', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
-                }}
+                className="station-search-trigger"
+                onClick={() => setShowSearchModal(true)}
               >
-                {activeFilters.length === 0 ? '✓ All Pins' : '↺ Reset'}
+                <span>🔍</span>
+                <span className="search-trigger-text">
+                  {STATIONS[station].name} ({selectedOperator}) — Search {allOdptStations.length.toLocaleString()} stations
+                </span>
+                <span className="search-trigger-caret">⌄</span>
               </button>
-              {FILTER_CHIPS.map((chip) => {
-                const isSelected = activeFilters.includes(chip.id);
-                return (
-                  <button
-                    key={chip.id}
-                    onClick={() => toggleFilter(chip.id)}
-                    style={{
-                      background: isSelected ? '#3b82f6' : '#1e293b',
-                      border: isSelected ? '2px solid #93c5fd' : '2px solid transparent',
-                      color: 'white', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
-                    }}
-                  >
-                    {isSelected ? `✓ ${chip.label}` : chip.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="station-strip">
-              {Object.entries(STATIONS).map(([key, info]) => (
-                <button
-                  key={key}
-                  className={`station-pill ${station === key ? 'active' : ''}`}
-                  onClick={() => {
-                    setStation(key);
-                    setSelectedOperator('JR-East');
-                    setSelectedFloor('0');
-                    setEscapeActive(false);
-                    setTargetDest(null);
-                    setActiveElevator(null);
-                  }}
-                >
-                  {info.name}
-                </button>
-              ))}
               <button
                 onClick={() => setShowIntelDrawer(true)}
                 className="station-pill"
-                style={{ background: '#0ea5e9', marginLeft: 'auto' }}
+                style={{ background: '#0ea5e9', flexShrink: 0 }}
               >
                 📊 Intel
               </button>
+              {isHubCollapsed && (
+                <button
+                  onClick={() => setIsFlipped(true)}
+                  className="station-pill"
+                  style={{ background: '#3b82f6', flexShrink: 0 }}
+                >
+                  📋 {formatFloor(selectedFloor)} ({floorChecklist.length})
+                </button>
+              )}
             </div>
 
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setIsZenMode(!isZenMode)} className={`zen-toggle-btn ${isZenMode ? 'active' : ''}`} style={{ flex: 1 }}>
-                {isZenMode ? '🌐 Exit Zen' : '🧘 Zen'}
-              </button>
-              <button
-                onClick={() => setShowLabels(!showLabels)}
-                className="zen-toggle-btn"
-                style={{ flex: 1, background: showLabels ? '#0d9488' : '#334155' }}
-              >
-                {showLabels ? '🏷️ Signs: ON' : '🏷️ Signs: OFF'}
-              </button>
-              <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn" style={{ flex: 1.2, background: '#3b82f6' }}>
-                📋 {formatFloor(selectedFloor)} List ({floorChecklist.length})
-              </button>
-            </div>
+            {/* Expandable Controls Section (Within Peek Mode) */}
+            {!isHubCollapsed && (
+              <>
+                <div className="loadout-strip" role="group" aria-label="Traveler accessibility loadout">
+                  {LOADOUT_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      className={`loadout-pill ${loadoutMode === mode.id ? 'active' : ''}`}
+                      onClick={() => setLoadoutMode(mode.id)}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="floor-strip">
+                  <button
+                    onClick={() => { setActiveFilters([]); setTargetDest(null); setActiveElevator(null); }}
+                    style={{
+                      background: activeFilters.length === 0 ? '#10b981' : '#1e293b',
+                      color: 'white', border: 'none', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
+                    }}
+                  >
+                    {activeFilters.length === 0 ? '✓ All Pins' : '↺ Reset'}
+                  </button>
+                  {FILTER_CHIPS.map((chip) => {
+                    const isSelected = activeFilters.includes(chip.id);
+                    return (
+                      <button
+                        key={chip.id}
+                        onClick={() => toggleFilter(chip.id)}
+                        style={{
+                          background: isSelected ? '#3b82f6' : '#1e293b',
+                          border: isSelected ? '2px solid #93c5fd' : '2px solid transparent',
+                          color: 'white', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
+                        }}
+                      >
+                        {isSelected ? `✓ ${chip.label}` : chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="station-strip">
+                  {FLAGSHIP_KEYS.map((key) => (
+                    <button
+                      key={key}
+                      className={`station-pill ${station === key ? 'active' : ''}`}
+                      onClick={() => handleSelectStation(key, STATIONS[key].operators[0])}
+                    >
+                      {STATIONS[key].name}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button onClick={() => setIsZenMode(!isZenMode)} className={`zen-toggle-btn ${isZenMode ? 'active' : ''}`} style={{ flex: 1 }}>
+                    {isZenMode ? '🌐 Exit Zen' : '🧘 Zen'}
+                  </button>
+                  <button
+                    onClick={() => setShowLabels(!showLabels)}
+                    className="zen-toggle-btn"
+                    style={{ flex: 1, background: showLabels ? '#0d9488' : '#334155' }}
+                  >
+                    {showLabels ? '🏷️ Signs: ON' : '🏷️ Signs: OFF'}
+                  </button>
+                  <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn" style={{ flex: 1.2, background: '#3b82f6' }}>
+                    📋 {formatFloor(selectedFloor)} List ({floorChecklist.length})
+                  </button>
+                </div>
+              </>
+            )}
           </>
         ) : (
           <div className="facility-flip-side" style={{ color: 'white' }}>
