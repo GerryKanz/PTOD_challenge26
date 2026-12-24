@@ -1125,3 +1125,148 @@ body,
   border-color: #93c5fd;
   box-shadow: 0 0 10px rgba(37, 99, 235, 0.5);
 }
+
+/* Zoom Pin Scaling, Clustering & Upgraded JIS Map Badges */
+.pin-shell,
+.sonar-wrapper {
+  transform: scale(var(--pin-scale, 1));
+  transform-origin: center;
+  transition: transform 0.14s ease-out;
+}
+
+/* JIS Yellow Station Exit Badges (replaces brown door + duplicate FREE Free) */
+.jis-exit-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #facc15;
+  color: #0f172a;
+  border: 2px solid #ffffff;
+  padding: 4px 8px 4px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.72);
+  transform: scale(var(--pin-scale, 1));
+  transform-origin: center;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.jis-exit-badge:hover {
+  filter: brightness(1.06);
+  transform: scale(calc(var(--pin-scale, 1) * 1.05));
+}
+
+.jis-exit-badge.compact {
+  padding: 3px 8px;
+  font-size: 10px;
+  gap: 4px;
+}
+
+.jis-exit-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0f172a;
+}
+
+/* Unified typographic IC PAID / FREE micro-pills */
+.zone-pill-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.zone-pill-mini.free {
+  background: #047857;
+  border: 1px solid rgba(167, 243, 208, 0.55);
+}
+
+.zone-pill-mini.paid {
+  background: #be185d;
+  border: 1px solid rgba(251, 207, 232, 0.55);
+}
+
+/* Zoomed-out Tap-to-Zoom Facility Cluster Badge */
+.facility-cluster-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(8, 47, 73, 0.96));
+  color: #f8fafc;
+  border: 2px solid #38bdf8;
+  border-radius: 999px;
+  padding: 5px 11px 5px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow:
+    0 0 18px rgba(56, 189, 248, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.7);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.facility-cluster-pin:hover {
+  transform: scale(1.08);
+  border-color: #a5f3fc;
+}
+
+.cluster-icon {
+  display: inline-flex;
+  color: #38bdf8;
+}
+
+.cluster-count {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.cluster-hint {
+  font-size: 9px;
+  font-weight: 800;
+  color: #7dd3fc;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Align directional arrow SVGs & sharp white vector landmark icons */
+.dynamic-side-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.room-dodged-pill {
+  padding: 4px 8px 4px 9px;
+  gap: 6px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.landmark-icon-chip {
+  width: 30px;
+  height: 30px;
+  color: #f1f5f9;
+}
+
+.landmark-pill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  flex-shrink: 0;
+}

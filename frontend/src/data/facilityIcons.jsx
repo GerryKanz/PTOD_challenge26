@@ -1,11 +1,11 @@
 import React from 'react';
 
-// Easy adjust of 4 values to resize map pin icons without touching StationMap.jsx
+// Adjust these 4 values anytime to resize map pin icons without touching StationMap.jsx
 export const PIN_ICON_CONFIG = {
-  mapPinSize: 26,      // SVG size inside squircle map pins (was 19; try 24–28)
-  sonarPinSize: 20,    // SVG size inside pulsing Oasis / Crowded circles (was 16)
-  mapStrokeWidth: 2.3, // Bolder line weight for map pins (was 1.95)
-  hudStrokeWidth: 2.0, // Slightly lighter weight for small 13–14px HUD buttons
+  mapPinSize: 26,      // SVG size inside squircle map pins (try 24–28)
+  sonarPinSize: 20,    // SVG size inside pulsing Oasis / Crowded circles
+  mapStrokeWidth: 2.3, // Bolder line weight for map pins
+  hudStrokeWidth: 2.0, // Slightly lighter weight for small HUD & label icons
 };
 
 const SVG_PATHS = {
@@ -93,6 +93,80 @@ const SVG_PATHS = {
   reset: `
     <path d="M4.2 12a7.8 7.8 0 1 1 2.3 5.5" />
     <path d="M4.2 7.2V12H9" />
+  `,
+  // JIS station exit doorway + exit arrow
+  exit: `
+    <path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10" />
+    <path d="M14.5 7.5L19.5 12l-5 4.5" />
+    <path d="M9 12h10.5" />
+  `,
+  // Sleek Shinkansen bullet train nose profile
+  shinkansen: `
+    <path d="M3 16.5h15.2c2.1 0 3.3-1.2 3.3-2.6 0-1.6-1.9-3.7-5.1-5.1L11.8 7H3v9.5z" fill="currentColor" fill-opacity="0.2" />
+    <path d="M3 12.5h12.5" />
+    <path d="M13 8.8l3.6 2.1" />
+    <path d="M2.5 19.5h19" />
+  `,
+  // Front-facing commuter train (Yamanote / JR / Metro)
+  train: `
+    <rect x="5" y="3.5" width="14" height="14" rx="3" fill="currentColor" fill-opacity="0.18" />
+    <path d="M5 11.5h14" />
+    <circle cx="8.5" cy="14.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="14.5" r="1.1" fill="currentColor" stroke="none" />
+    <path d="M8 17.5l-2 3" />
+    <path d="M16 17.5l2 3" />
+  `,
+  // IC Ticket Gate emblem
+  gate: `
+    <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" fill="currentColor" fill-opacity="0.18" />
+    <path d="M3.5 10.2h17" />
+    <path d="M8 14.5h4.5" />
+  `,
+  // Omiyage / Souvenir Gift Box landmark
+  gift: `
+    <rect x="4" y="10" width="16" height="10.5" rx="2" fill="currentColor" fill-opacity="0.18" />
+    <rect x="3" y="6.5" width="18" height="3.5" rx="1" />
+    <path d="M12 6.5v14" />
+    <path d="M12 6.5C10.5 3.8 7.2 3.8 7.5 6.5" />
+    <path d="M12 6.5C13.5 3.8 16.8 3.8 16.5 6.5" />
+  `,
+  // Department store / Retail building landmark
+  store: `
+    <rect x="4" y="4.5" width="16" height="16" rx="2" fill="currentColor" fill-opacity="0.16" />
+    <path d="M8.5 8.5h2M13.5 8.5h2M8.5 12.5h2M13.5 12.5h2" />
+    <path d="M10 20.5v-4h4v4" />
+  `,
+  // Cafe / Coffee cup landmark
+  coffee: `
+    <path d="M4.5 9h11.5v5.5a4.5 4.5 0 0 1-4.5 4.5H9a4.5 4.5 0 0 1-4.5-4.5V9z" fill="currentColor" fill-opacity="0.2" />
+    <path d="M16 10h2.2a2.3 2.3 0 0 1 0 4.6H16" />
+    <path d="M7.5 5.8c0-1 .8-1.5.8-2.3M11.5 5.8c0-1 .8-1.5.8-2.3" />
+  `,
+  // Meeting bell landmark (Silver Bell / Gin no Suzu)
+  bell: `
+    <path d="M18 15.5H6l1.5-2.5V10a4.5 4.5 0 0 1 9 0v3l1.5 2.5z" fill="currentColor" fill-opacity="0.2" />
+    <path d="M10.2 18.2a2 2 0 0 0 3.6 0" />
+    <path d="M12 4.2v1.3" />
+  `,
+  // Generic transit monument / meeting landmark pin
+  landmark: `
+    <path d="M12 20.5s6.5-5.2 6.5-10.2a6.5 6.5 0 1 0-13 0c0 5 6.5 10.2 6.5 10.2z" fill="currentColor" fill-opacity="0.2" />
+    <circle cx="12" cy="10.2" r="2.2" fill="currentColor" stroke="none" />
+  `,
+  // Geometric directional arrows for side signs
+  arrowLeft: `
+    <path d="M19 12H5.5" />
+    <path d="M11 6.5L5.5 12 11 17.5" />
+  `,
+  arrowRight: `
+    <path d="M5 12h13.5" />
+    <path d="M13 6.5L18.5 12 13 17.5" />
+  `,
+  // Zoomed-out cluster icon
+  cluster: `
+    <circle cx="9" cy="9" r="3.2" fill="currentColor" fill-opacity="0.25" />
+    <circle cx="16.2" cy="10.5" r="2.5" fill="currentColor" fill-opacity="0.2" />
+    <circle cx="11.8" cy="16.2" r="2.8" fill="currentColor" fill-opacity="0.25" />
   `
 };
 
@@ -128,18 +202,54 @@ export const resolveIconKey = (item = {}) => {
   return 'elevator';
 };
 
+export const resolveRoomIconKey = (name = '') => {
+  const t = name.toLowerCase();
+  if (t.includes('shinkansen') || t.includes('bullet') || t.includes('🚄') || t.includes('🚅')) return 'shinkansen';
+  if (t.includes('gate') || t.includes('ticket') || t.includes('🎟')) return 'gate';
+  if (t.includes('mall') || t.includes('shop') || t.includes('gransta') || t.includes('🛍')) return 'store';
+  if (t.includes('oasis') || t.includes('lounge') || t.includes('terrace') || t.includes('seating') || t.includes('rest')) return 'oasis';
+  if (t.includes('bell') || t.includes('銀の鈴')) return 'bell';
+  if (t.includes('track') || t.includes('tr ') || t.includes('tr.') || t.includes('yamanote') || t.includes('chuo') || t.includes('keihin') || t.includes('subway') || t.includes('metro') || t.includes('line') || t.includes('plat')) return 'train';
+  return 'corridor';
+};
+
+export const getTransitAccentColor = (name = '') => {
+  const t = name.toLowerCase();
+  if (t.includes('yamanote')) return '#80c241';
+  if (t.includes('shinkansen')) return '#38bdf8';
+  if (t.includes('chuo')) return '#f97316';
+  if (t.includes('keihin') || t.includes('yokosuka') || t.includes('sobu')) return '#0ea5e9';
+  if (t.includes('subway') || t.includes('metro') || t.includes('marunouchi')) return '#a78bfa';
+  if (t.includes('gate')) return '#f59e0b';
+  if (t.includes('oasis') || t.includes('lounge') || t.includes('terrace')) return '#10b981';
+  return null;
+};
+
+export const resolveLandmarkIconKey = (lm = {}) => {
+  const raw = `${lm.icon || ''} ${lm.label || ''} ${lm.ja || ''} ${lm.name || ''}`.toLowerCase();
+  if (raw.includes('☕') || raw.includes('coffee') || raw.includes('cafe') || raw.includes('starbucks')) return 'coffee';
+  if (raw.includes('🎁') || raw.includes('gift') || raw.includes('souvenir') || raw.includes('omiyage') || raw.includes('character')) return 'gift';
+  if (raw.includes('🏬') || raw.includes('🛍') || raw.includes('daimaru') || raw.includes('store') || raw.includes('mall') || raw.includes('gransta') || raw.includes('kitte')) return 'store';
+  if (raw.includes('🔔') || raw.includes('bell') || raw.includes('銀の鈴')) return 'bell';
+  if (raw.includes('🎟') || raw.includes('gate') || raw.includes('改札')) return 'gate';
+  if (raw.includes('🚪') || raw.includes('exit') || raw.includes('口')) return 'exit';
+  if (raw.includes('🚅') || raw.includes('shinkansen')) return 'shinkansen';
+  if (raw.includes('🚃') || raw.includes('🚇') || raw.includes('train') || raw.includes('line')) return 'train';
+  return 'landmark';
+};
+
 export const getFacilitySvgMarkup = (key, size = PIN_ICON_CONFIG.mapPinSize, strokeWidth) => {
   const inner = SVG_PATHS[key] || SVG_PATHS.elevator;
   const sw = strokeWidth ?? (size >= 20 ? PIN_ICON_CONFIG.mapStrokeWidth : PIN_ICON_CONFIG.hudStrokeWidth);
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 };
 
-export function FacilityIcon({ facility, iconKey, size = 16, strokeWidth, className = '' }) {
+export function FacilityIcon({ facility, iconKey, size = 16, strokeWidth, className = '', style }) {
   const key = iconKey || resolveIconKey(facility);
   return (
     <span
       className={`inline-svg-icon ${className}`}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, ...style }}
       dangerouslySetInnerHTML={{ __html: getFacilitySvgMarkup(key, size, strokeWidth) }}
     />
   );

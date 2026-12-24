@@ -39,7 +39,17 @@ import {
   getRouteBearing,
   metersBetween,
 } from './data/stationData';
-import { PIN_ICON_CONFIG, resolveIconKey, getFacilitySvgMarkup, FacilityIcon, HUD_ICON_MAP, stripEmojiPrefix } from './data/facilityIcons';
+import {
+  PIN_ICON_CONFIG,
+  resolveIconKey,
+  resolveRoomIconKey,
+  getTransitAccentColor,
+  resolveLandmarkIconKey,
+  getFacilitySvgMarkup,
+  FacilityIcon,
+  HUD_ICON_MAP,
+  stripEmojiPrefix
+} from './data/facilityIcons';
 
 const DARK_VECTOR_BASEMAP = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const FLOOR_SPACING_M = 14;
@@ -82,6 +92,7 @@ export default function StationMap() {
   const [isPeekingPuck, setIsPeekingPuck] = useState(false);
   const [peekingLandmarkId, setPeekingLandmarkId] = useState(null);
   const [cameraTick, setCameraTick] = useState(0);
+  const [zoomTier, setZoomTier] = useState('close'); // 'close' (>=16.8) | 'mid' (16.0-16.8) | 'far' (<16.0)
 
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
@@ -619,7 +630,16 @@ const { data: allOdptStations = [] } = useAllOdptStations();
 
   // Initialize MapLibre + deck.gl 3D overlay
   useEffect(() => {
-    const triggerRedraw = () => setCameraTick((t) => t + 1);
+    const triggerRedraw = () => {
+      const z = mapRef.current ? mapRef.current.getZoom() : 17.25;
+      const nextTier = z >= 16.8 ? 'close' : z >= 16.0 ? 'mid' : 'far';
+      setZoomTier((prev) => (prev === nextTier ? prev : nextTier));
+      if (mapContainerRef.current) {
+        const scale = Math.max(0.74, Math.min(1, 0.74 + ((z - 15.6) / 1.45) * 0.26));
+        mapContainerRef.current.style.setProperty('--pin-scale', scale.toFixed(3));
+      }
+      setCameraTick((t) => t + 1);
+    };
 
     // Allow for heads-up on manual user rotation
     const handleManualRotate = (e) => {
@@ -1050,15 +1070,23 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    if (showLabels) {
+    if (showLabels && zoomTier !== 'far') {
       exitBadges.forEach((ex) => {
-        if (startSpot?.name === ex.text) return;
+        const cleanExitName = stripEmojiPrefix(ex.text);
+        if (startSpot?.name === ex.text || startSpot?.name === cleanExitName) return;
         const el = document.createElement('div');
-        el.style.cssText = `background:#facc15; color:#0f172a; border:2px solid #ffffff; padding:4px 10px; border-radius:8px; font-size:10.5px; font-weight:900; white-space:nowrap; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.75); z-index:20;`;
-        el.innerText = `${ex.text} • 🆓 Free`;
+        el.className = 'jis-exit-marker';
+        el.style.zIndex = '20';
+        el.innerHTML = `
+          <div class="jis-exit-badge ${zoomTier === 'mid' ? 'compact' : ''}">
+            <span class="jis-exit-icon">${getFacilitySvgMarkup('exit', zoomTier === 'mid' ? 12 : 14, 2.3)}</span>
+            <span class="jis-exit-name">${cleanExitName}</span>
+            ${zoomTier === 'close' ? `<span class="zone-pill-mini ${ex.isPaid ? 'paid' : 'free'}">${ex.isPaid ? 'IC' : 'FREE'}</span>` : ''}
+          </div>
+        `;
         el.onclick = (e) => {
           e.stopPropagation();
-          setStartSpot({ name: ex.text, coords: ex.coords, isPaid: ex.isPaid });
+          setStartSpot({ name: cleanExitName, coords: ex.coords, isPaid: ex.isPaid });
           setIsPeekingPuck(false);
         };
         const m = new maplibregl.Marker({ element: el }).setLngLat(ex.coords).addTo(map);
@@ -1066,7 +1094,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       });
     }
 
-    pointFacilities.forEach((fac) => {
+    const renderSingleFacility = (fac) => {
       const [lon, lat] = fac.geometry.coordinates;
       const isSonar = fac.properties.isSonar;
       const sonarClass = fac.properties.sonarType === 'crowded' ? 'sonar-crowded' : 'sonar-oasis';
@@ -1086,7 +1114,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
 
       const semanticClass = getPinSemanticClass(fac);
       const streetAccess = isElevator ? getElevatorStreetAccess(fac.properties.levels) : null;
-      const microDotHtml = isElevator
+      const showMicroDot = isElevator && (zoomTier === 'close' || isTarget);
+      const microDotHtml = showMicroDot
         ? `<span class="pin-zone-microdot ${fac.properties.isPaidZone ? 'paid' : 'free'}" title="${fac.properties.isPaidZone ? 'Inside IC Ticket Gate (Paid Zone)' : 'Outside Gate (Free Zone)'}">${fac.properties.isPaidZone ? 'IC' : 'FREE'}</span>`
         : '';
 
@@ -1099,9 +1128,9 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
 
       const iconSvg = getFacilitySvgMarkup(
-  resolveIconKey(fac.properties),
-  isSonar ? PIN_ICON_CONFIG.sonarPinSize : PIN_ICON_CONFIG.mapPinSize
-);
+        resolveIconKey(fac.properties),
+        isSonar ? PIN_ICON_CONFIG.sonarPinSize : PIN_ICON_CONFIG.mapPinSize
+      );
       el.innerHTML = isSonar
         ? `<div class="sonar-wrapper ${sonarClass}"><div class="sonar-ring"></div><div class="sonar-core">${iconSvg}</div></div>`
         : `<div class="pin-shell"><div class="depth-ring-pin ${semanticClass} ${isTarget ? 'pin-target' : ''}">${iconSvg}</div>${microDotHtml}</div>`;
@@ -1131,13 +1160,69 @@ const { data: allOdptStations = [] } = useAllOdptStations();
 
       const marker = new maplibregl.Marker({ element: el, draggable: false }).setLngLat([lon, lat]).addTo(map);
       markersRef.current.push(marker);
-    });
+    };
+
+    if (zoomTier === 'close') {
+      pointFacilities.forEach(renderSingleFacility);
+    } else {
+      // Cluster overlapping pins when zoomed out so the station stays clean & readable
+      const clusterRadiusPx = zoomTier === 'far' ? 96 : 56;
+      const clusterable = [];
+
+      pointFacilities.forEach((fac) => {
+        const isTarget = targetDest?.name === fac.properties.name;
+        if (isTarget) {
+          renderSingleFacility(fac);
+        } else {
+          const pt = map.project(fac.geometry.coordinates);
+          clusterable.push({ fac, x: pt.x, y: pt.y, visited: false });
+        }
+      });
+
+      clusterable.forEach((item) => {
+        if (item.visited) return;
+        item.visited = true;
+        const group = [item];
+
+        clusterable.forEach((other) => {
+          if (other.visited) return;
+          if (Math.hypot(other.x - item.x, other.y - item.y) <= clusterRadiusPx) {
+            other.visited = true;
+            group.push(other);
+          }
+        });
+
+        if (group.length === 1) {
+          renderSingleFacility(group[0].fac);
+        } else {
+          const avgLon = group.reduce((sum, g) => sum + g.fac.geometry.coordinates[0], 0) / group.length;
+          const avgLat = group.reduce((sum, g) => sum + g.fac.geometry.coordinates[1], 0) / group.length;
+          const el = document.createElement('div');
+          el.className = 'facility-cluster-marker';
+          el.style.zIndex = '180';
+          el.title = `${group.length} station facilities — Tap to zoom in`;
+          el.innerHTML = `
+            <div class="facility-cluster-pin">
+              <span class="cluster-icon">${getFacilitySvgMarkup('elevator', 15, 2.2)}</span>
+              <span class="cluster-count">${group.length}</span>
+              <span class="cluster-hint">Zoom</span>
+            </div>
+          `;
+          el.onclick = (e) => {
+            e.stopPropagation();
+            map.easeTo({ center: [avgLon, avgLat], zoom: 17.35, duration: 550 });
+          };
+          const m = new maplibregl.Marker({ element: el, draggable: false }).setLngLat([avgLon, avgLat]).addTo(map);
+          markersRef.current.push(m);
+        }
+      });
+    }
 
     if (icGateCrossCoord) {
       const gateWrapper = document.createElement('div');
       gateWrapper.style.zIndex = '8000';
       gateWrapper.style.pointerEvents = 'none';
-      gateWrapper.innerHTML = '<div class="wide-ic-gate-badge">🎟️♿ Wide Stroller IC Gate</div>';
+      gateWrapper.innerHTML = '<div class="wide-ic-gate-badge">Wide Stroller IC Gate</div>';
       const m = new maplibregl.Marker({ element: gateWrapper, draggable: false })
         .setLngLat(icGateCrossCoord)
         .addTo(map);
@@ -1151,8 +1236,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       puckEl.title = 'Tap to peek your current location';
 
       const zoneBadge = startSpot.isPaid
-        ? `<span style="background:#be185d; padding:2px 6px; border-radius:6px; font-size:9.5px;">🎟️ Paid</span>`
-        : `<span style="background:#047857; padding:2px 6px; border-radius:6px; font-size:9.5px;">🆓 Free</span>`;
+        ? `<span class="zone-pill-mini paid">IC PAID</span>`
+        : `<span class="zone-pill-mini free">FREE</span>`;
 
       puckEl.innerHTML = `
         ${isPeekingPuck ? `<div class="ghost-peek-bubble"><span>${startSpot.name}</span>${zoneBadge}</div>` : ''}
@@ -1173,7 +1258,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       const m = new maplibregl.Marker({ element: puckEl, draggable: false }).setLngLat(startSpot.coords).addTo(map);
       markersRef.current.push(m);
     }
-  }, [exitBadges, pointFacilities, selectedFloor, showLabels, startSpot, targetDest, icGateCrossCoord, isPeekingPuck, isZenMode, loadoutMode]);
+  }, [exitBadges, pointFacilities, selectedFloor, showLabels, startSpot, targetDest, icGateCrossCoord, isPeekingPuck, isZenMode, loadoutMode, zoomTier]);
 
   const projectPt = (lon, lat) => {
     if (!mapRef.current) return { x: -1000, y: -1000 };
@@ -1216,7 +1301,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     }
 
     const dynamicSides = [];
-    if (showLabels && sideSigns.length > 0) {
+    if (showLabels && sideSigns.length > 0 && zoom >= 14.8) {
       const projected = sideSigns.map((s) => ({ ...s, p: projectPt(s.coords[0], s.coords[1]) }));
       const leftMostId = projected.reduce((a, b) => (a.p.x <= b.p.x ? a : b)).id;
 
@@ -1247,6 +1332,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       orderedLandmarks.forEach((lm) => {
         const isOnRoute = onRouteIds.has(lm.id);
         const isPeeking = peekingLandmarkId === lm.id;
+        if (zoom < 16.55 && !isOnRoute && !isPeeking) return;
         if (isZenMode && !isOnRoute && !isPeeking) return;
         if (!showLabels && !isOnRoute) return;
 
@@ -1325,7 +1411,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     }
 
     const placedRooms = [];
-    if (showLabels && !isZenMode && selectedFloor !== 'ALL' && !activeFloorUsesOsm) {
+    if (showLabels && !isZenMode && selectedFloor !== 'ALL' && !activeFloorUsesOsm && zoom >= 16.65) {
       roomLabels.forEach((lbl) => {
         if (startSpot?.name === lbl.name) return;
         const anchor = projectPt(lbl.coords[0], lbl.coords[1]);
@@ -1857,49 +1943,57 @@ const { data: allOdptStations = [] } = useAllOdptStations();
               className="dynamic-side-sign"
               style={{ background: side.bg, border: `2px solid ${side.border}` }}
             >
-              {side.displayText}
+              {side.isLeft && <FacilityIcon iconKey="arrowLeft" size={13} strokeWidth={2.4} />}
+              <span>{side.label} • {side.ja}</span>
+              {!side.isLeft && <FacilityIcon iconKey="arrowRight" size={13} strokeWidth={2.4} />}
             </div>
           </div>
         ))}
 
-        {placedRoomLabels.map((lbl) => (
-          <div
-            key={lbl.id}
-            style={{
-              position: 'absolute',
-              left: `${lbl.x}px`,
-              top: `${lbl.y}px`,
-              transform: 'translate(-50%, -50%)',
-              zIndex: 8
-            }}
-          >
+        {placedRoomLabels.map((lbl) => {
+          const cleanRoomName = stripEmojiPrefix(lbl.name);
+          const accent = getTransitAccentColor(lbl.name);
+          return (
             <div
-              className="room-dodged-pill"
+              key={lbl.id}
               style={{
-                border: `2px solid ${lbl.color}`,
-                opacity: activeRoutePoints ? 0.58 : 1
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                setStartSpot({ name: lbl.name, coords: lbl.coords, isPaid: lbl.isPaid });
-                triggerPuckPeek();
+                position: 'absolute',
+                left: `${lbl.x}px`,
+                top: `${lbl.y}px`,
+                transform: 'translate(-50%, -50%)',
+                zIndex: 8
               }}
             >
-              <span>{lbl.name}</span>
-              <span style={{
-                background: lbl.isPaid ? '#be185d' : '#047857',
-                padding: '1px 5px',
-                borderRadius: '4px',
-                fontSize: '9px'
-              }}>
-                {lbl.isPaid ? '🎟️ Paid' : '🆓 Free'}
-              </span>
+              <div
+                className="room-dodged-pill"
+                style={{
+                  border: `1.5px solid ${accent || lbl.color}`,
+                  opacity: activeRoutePoints ? 0.58 : 1
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStartSpot({ name: cleanRoomName, coords: lbl.coords, isPaid: lbl.isPaid });
+                  triggerPuckPeek();
+                }}
+              >
+                <FacilityIcon
+                  iconKey={resolveRoomIconKey(lbl.name)}
+                  size={14}
+                  strokeWidth={2.1}
+                  style={{ color: accent || '#cbd5e1' }}
+                />
+                <span>{cleanRoomName}</span>
+                <span className={`zone-pill-mini ${lbl.isPaid ? 'paid' : 'free'}`}>
+                  {lbl.isPaid ? 'IC PAID' : 'FREE'}
+                </span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {placedLandmarks.map((lm) => {
           const sinceTag = /^\d{4}$/.test(lm.since) ? `Est. ${lm.since}` : lm.since;
+          const lmIconKey = resolveLandmarkIconKey(lm);
           return (
             <div
               key={lm.id}
@@ -1920,7 +2014,9 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                     triggerLandmarkPeek(lm.id);
                   }}
                 >
-                  <span style={{ fontSize: '14px' }}>{lm.icon}</span>
+                  <span className="landmark-pill-icon">
+                    <FacilityIcon iconKey={lmIconKey} size={15} strokeWidth={2.1} />
+                  </span>
                   <div className="landmark-sign-stack">
                     <span className="landmark-ja-sign">{lm.ja}</span>
                     <span className="landmark-en-sign">
@@ -1935,7 +2031,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                       handleSetLandmarkAsHere(lm);
                     }}
                   >
-                    📍 I&apos;m Here
+                    I&apos;m Here
                   </button>
                 </div>
               ) : (
@@ -1947,7 +2043,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                     triggerLandmarkPeek(lm.id);
                   }}
                 >
-                  {lm.icon}
+                  <FacilityIcon iconKey={lmIconKey} size={15} strokeWidth={2.1} />
                 </div>
               )}
             </div>
