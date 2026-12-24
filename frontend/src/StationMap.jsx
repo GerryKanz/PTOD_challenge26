@@ -39,6 +39,7 @@ import {
   getRouteBearing,
   metersBetween,
 } from './data/stationData';
+import { resolveIconKey, getFacilitySvgMarkup, FacilityIcon } from './data/facilityIcons';
 
 const DARK_VECTOR_BASEMAP = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const FLOOR_SPACING_M = 14;
@@ -1086,7 +1087,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       const semanticClass = getPinSemanticClass(fac);
       const streetAccess = isElevator ? getElevatorStreetAccess(fac.properties.levels) : null;
       const microDotHtml = isElevator
-        ? `<span class="pin-zone-microdot ${fac.properties.isPaidZone ? 'paid' : 'free'}" title="${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'}">${fac.properties.isPaidZone ? '🎟️' : '🆓'}</span>`
+        ? `<span class="pin-zone-microdot ${fac.properties.isPaidZone ? 'paid' : 'free'}" title="${fac.properties.isPaidZone ? 'Inside IC Ticket Gate (Paid Zone)' : 'Outside Gate (Free Zone)'}">${fac.properties.isPaidZone ? 'IC' : 'FREE'}</span>`
         : '';
 
       const el = document.createElement('div');
@@ -1097,9 +1098,10 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         ? `${fac.properties.name} • ${streetAccess.label} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
         : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
 
+      const iconSvg = getFacilitySvgMarkup(resolveIconKey(fac.properties), isSonar ? 16 : 19);
       el.innerHTML = isSonar
-        ? `<div class="sonar-wrapper ${sonarClass}"><div class="sonar-ring"></div><div class="sonar-core">${fac.properties.sonarType === 'crowded' ? '⚠️' : '🌿'}</div></div>`
-        : `<div class="pin-shell"><div class="depth-ring-pin ${semanticClass} ${isTarget ? 'pin-target' : ''}">${fac.properties.icon || '🛗'}</div>${microDotHtml}</div>`;
+        ? `<div class="sonar-wrapper ${sonarClass}"><div class="sonar-ring"></div><div class="sonar-core">${iconSvg}</div></div>`
+        : `<div class="pin-shell"><div class="depth-ring-pin ${semanticClass} ${isTarget ? 'pin-target' : ''}">${iconSvg}</div>${microDotHtml}</div>`;
 
       el.onclick = (e) => {
         if (fac.properties.sonarType === 'crowded') return;
@@ -1650,9 +1652,9 @@ const { data: allOdptStations = [] } = useAllOdptStations();
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-              <span>
-                ➔ {targetDest.icon} {targetDest.name}
-                {startSpot.isPaid !== targetDest.isPaid ? ' • 🎟️ Crosses Wide IC Gate' : ''}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                ➔ <FacilityIcon facility={targetDest} size={15} /> {targetDest.name}
+                {startSpot.isPaid !== targetDest.isPaid ? ' • Crosses Wide IC Gate' : ''}
               </span>
               <span style={{ background: 'rgba(15,23,42,0.45)', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem' }}>
                 ✕ Clear
@@ -2368,11 +2370,16 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                       borderLeft: `4px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`
                     }}
                   >
-                    <div>
-                      <div style={{ fontWeight: 'bold', fontSize: '0.88rem' }}>{item.properties.icon} {item.properties.name}</div>
-                      <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>
-                        {item.properties.kind} • {item.properties.isPaidZone ? '🎟️ Paid Zone' : '🆓 Free Zone'}
-                        {accessTag ? ` • ${accessTag.label}` : ''}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <span className={`list-icon-badge ${getPinSemanticClass(item)}`}>
+                        <FacilityIcon facility={item.properties} size={16} />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 'bold', fontSize: '0.86rem' }}>{item.properties.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                          {item.properties.kind} • {item.properties.isPaidZone ? 'IC Paid Zone' : 'Free Zone'}
+                          {accessTag ? ` • ${accessTag.label}` : ''}
+                        </div>
                       </div>
                     </div>
                     <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap' }}>Route →</span>
