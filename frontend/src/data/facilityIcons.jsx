@@ -17,13 +17,13 @@ const SVG_PATHS = {
     <path d="M6.5 13l6-3.2" />
     <path d="M10.2 8.7l2.5 1-0.9 2.4" />
   `,
-  // Diagonal transit escalator profile (replaces wooden ladder emoji)
+  // Diagonal transit escalator profile
   escalator: `
     <path d="M4.5 18.5a2 2 0 0 1 0-4h2.8l7.4-7.5h4.8a2 2 0 0 1 0 4h-2.8l-7.4 7.5H4.5z" fill="currentColor" fill-opacity="0.18" />
     <circle cx="11.2" cy="6.6" r="1.5" fill="currentColor" stroke="none" />
     <path d="M10.4 11.4V9.8a1.1 1.1 0 0 1 2.2 0v0.3" />
   `,
-  // Minimalist stroller silhouette for Baby & Nursing Room
+  // Minimalist stroller silhouette for Baby & Nursing Room / Stroller Loadout
   baby: `
     <path d="M5.5 10.5h12.5l-1.4 5a2 2 0 0 1-1.9 1.5H8.8a2 2 0 0 1-1.9-1.5l-1.4-5z" fill="currentColor" fill-opacity="0.2" />
     <path d="M12 10.5V5.8a5.5 4.7 0 0 1 5.8 4.7" />
@@ -55,8 +55,54 @@ const SVG_PATHS = {
     <path d="M18 19.5l-3-15" />
     <path d="M12 15.5V8.5" />
     <path d="M9.6 11L12 8.5 14.4 11" />
+  `,
+  // Standard traveler compass / balanced mode
+  standard: `
+    <circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14" />
+    <polygon points="15.8,8.2 13.4,13.4 8.2,15.8 10.6,10.6" fill="currentColor" stroke="none" />
+  `,
+  // Rolling carry-on suitcase for Big Bag loadout
+  luggage: `
+    <rect x="6.5" y="7.5" width="11" height="12" rx="2.2" fill="currentColor" fill-opacity="0.18" />
+    <path d="M9.5 7.5V5.2a1.2 1.2 0 0 1 1.2-1.2h2.6a1.2 1.2 0 0 1 1.2 1.2v2.3" />
+    <path d="M10 11v5" />
+    <path d="M14 11v5" />
+    <circle cx="8.8" cy="20.6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.2" cy="20.6" r="1.1" fill="currentColor" stroke="none" />
+  `,
+  // Modern JIS-style accessibility / Step-Free wheelchair emblem
+  wheelchair: `
+    <circle cx="10.2" cy="5.4" r="1.6" fill="currentColor" stroke="none" />
+    <path d="M10.2 8.2v4.6h5.1l1.9 4.4" />
+    <path d="M10.2 10.6h3.8" />
+    <path d="M13.5 16.4a4.4 4.4 0 1 1-5.6-4.2" />
+  `,
+  // Crisp checkmark for active filter chips
+  check: `
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  `,
+  // Clean reset loop arrow
+  reset: `
+    <path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3" />
+    <path d="M4.5 7.5V12H9" />
   `
 };
+
+export const HUD_ICON_MAP = {
+  // Loadout mode IDs
+  all: 'standard',
+  stroller: 'baby',
+  luggage: 'luggage',
+  wheelchair: 'wheelchair',
+  // Filter chip IDs
+  mobility: 'elevator',
+  bench: 'oasis',
+  locker: 'locker',
+  baby: 'baby'
+};
+
+export const stripEmojiPrefix = (text = '') =>
+  text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\u2600-\u27BF\s]+/gu, '').trim() || text;
 
 export const resolveIconKey = (item = {}) => {
   if (!item) return 'elevator';

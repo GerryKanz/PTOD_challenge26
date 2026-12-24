@@ -39,7 +39,7 @@ import {
   getRouteBearing,
   metersBetween,
 } from './data/stationData';
-import { resolveIconKey, getFacilitySvgMarkup, FacilityIcon } from './data/facilityIcons';
+import { resolveIconKey, getFacilitySvgMarkup, FacilityIcon, HUD_ICON_MAP, stripEmojiPrefix } from './data/facilityIcons';
 
 const DARK_VECTOR_BASEMAP = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const FLOOR_SPACING_M = 14;
@@ -1634,9 +1634,17 @@ const { data: allOdptStations = [] } = useAllOdptStations();
               else setLoadoutMode('all');
             }}
           >
-            {isZenMode
-              ? '🧘 Zen Calm View • Step-Free & Quiet Oases Highlighted (Tap to exit)'
-              : `${activeLoadoutObj.label} • ${activeLoadoutObj.hint}`}
+            {isZenMode ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <FacilityIcon iconKey="oasis" size={14} />
+                Zen Calm View • Step-Free &amp; Quiet Oases Highlighted (Tap to exit)
+              </span>
+            ) : (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <FacilityIcon iconKey={HUD_ICON_MAP[activeLoadoutObj.id] || 'standard'} size={14} />
+                {stripEmojiPrefix(activeLoadoutObj.label)} • {activeLoadoutObj.hint}
+              </span>
+            )}
           </div>
         )}
 
@@ -2260,34 +2268,30 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                       className={`loadout-pill ${loadoutMode === mode.id ? 'active' : ''}`}
                       onClick={() => setLoadoutMode(mode.id)}
                     >
-                      {mode.label}
+                      <FacilityIcon iconKey={HUD_ICON_MAP[mode.id] || 'standard'} size={14} />
+                      <span>{stripEmojiPrefix(mode.label)}</span>
                     </button>
                   ))}
                 </div>
 
                 <div className="floor-strip">
                   <button
+                    className={`hud-filter-chip ${activeFilters.length === 0 ? 'all-active' : ''}`}
                     onClick={() => { setActiveFilters([]); setTargetDest(null); setActiveElevator(null); }}
-                    style={{
-                      background: activeFilters.length === 0 ? '#10b981' : '#1e293b',
-                      color: 'white', border: 'none', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
-                    }}
                   >
-                    {activeFilters.length === 0 ? '✓ All Pins' : '↺ Reset'}
+                    <FacilityIcon iconKey={activeFilters.length === 0 ? 'check' : 'reset'} size={13} />
+                    <span>{activeFilters.length === 0 ? 'All Pins' : 'Reset'}</span>
                   </button>
                   {FILTER_CHIPS.map((chip) => {
                     const isSelected = activeFilters.includes(chip.id);
                     return (
                       <button
                         key={chip.id}
+                        className={`hud-filter-chip ${isSelected ? 'selected' : ''}`}
                         onClick={() => toggleFilter(chip.id)}
-                        style={{
-                          background: isSelected ? '#3b82f6' : '#1e293b',
-                          border: isSelected ? '2px solid #93c5fd' : '2px solid transparent',
-                          color: 'white', padding: '5px 11px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: 'bold', cursor: 'pointer'
-                        }}
                       >
-                        {isSelected ? `✓ ${chip.label}` : chip.label}
+                        <FacilityIcon iconKey={HUD_ICON_MAP[chip.id] || 'elevator'} size={13} />
+                        <span>{stripEmojiPrefix(chip.label)}</span>
                       </button>
                     );
                   })}
