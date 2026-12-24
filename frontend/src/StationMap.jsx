@@ -39,7 +39,7 @@ import {
   getRouteBearing,
   metersBetween,
 } from './data/stationData';
-import { resolveIconKey, getFacilitySvgMarkup, FacilityIcon, HUD_ICON_MAP, stripEmojiPrefix } from './data/facilityIcons';
+import { PIN_ICON_CONFIG, resolveIconKey, getFacilitySvgMarkup, FacilityIcon, HUD_ICON_MAP, stripEmojiPrefix } from './data/facilityIcons';
 
 const DARK_VECTOR_BASEMAP = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const FLOOR_SPACING_M = 14;
@@ -1098,7 +1098,10 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         ? `${fac.properties.name} • ${streetAccess.label} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
         : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
 
-      const iconSvg = getFacilitySvgMarkup(resolveIconKey(fac.properties), isSonar ? 16 : 19);
+      const iconSvg = getFacilitySvgMarkup(
+  resolveIconKey(fac.properties),
+  isSonar ? PIN_ICON_CONFIG.sonarPinSize : PIN_ICON_CONFIG.mapPinSize
+);
       el.innerHTML = isSonar
         ? `<div class="sonar-wrapper ${sonarClass}"><div class="sonar-ring"></div><div class="sonar-core">${iconSvg}</div></div>`
         : `<div class="pin-shell"><div class="depth-ring-pin ${semanticClass} ${isTarget ? 'pin-target' : ''}">${iconSvg}</div>${microDotHtml}</div>`;
