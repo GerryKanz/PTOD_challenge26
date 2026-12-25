@@ -1570,7 +1570,8 @@ export default function StationMap() {
     const w = mapContainerRef.current?.clientWidth || window.innerWidth || 1000;
     const h = mapContainerRef.current?.clientHeight || window.innerHeight || 750;
     const zoom = mapRef.current.getZoom();
-    const rightSafeEdge = w - 84;
+    const isMobile = w < 640;
+    const rightSafeEdge = isMobile ? w - 58 : w - 84;
 
     const occupied = [];
     const reserve = (cx, cy, bw, bh) => {
@@ -1754,11 +1755,11 @@ export default function StationMap() {
     const isNarrow = w < 600;
     const cx = w / 2;
     const cy = h / 2;
-    const minX = isNarrow ? 74 : 84;
-    const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 64 : 74));
+    const minX = isNarrow ? 64 : 84;
+    const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 52 : 74));
     const hasTallTopHud = Boolean(targetDest || activeElevator || multiFloorPlan);
-    const minY = hasTallTopHud ? (isNarrow ? 228 : 212) : 118;
-    const bottomReserve = isHubCollapsed ? (isNarrow ? 148 : 134) : (isNarrow ? 275 : 242);
+    const minY = hasTallTopHud ? (isNarrow ? 216 : 212) : (isNarrow ? 86 : 118);
+    const bottomReserve = isHubCollapsed ? (isNarrow ? 136 : 134) : (isNarrow ? 268 : 242);
     const maxY = Math.max(minY + 60, h - bottomReserve);
 
     const candidateTargets = [];
@@ -1969,44 +1970,30 @@ export default function StationMap() {
       </div>
 
       {/* Top status bar showing your current location, compass direction, and route info */}
-      <div style={{
-        position: 'absolute', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: 999,
-        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', width: '72%', maxWidth: '500px'
-      }}>
+      <div className="top-hud-stack">
         {startSpot && !ridingMessage && (
           <div
+            className="you-are-here-card"
             onClick={triggerPuckPeek}
             style={{
-              background: 'rgba(15, 23, 42, 0.94)',
-              backdropFilter: 'blur(12px)',
-              color: '#ffffff',
-              border: `2px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`,
-              padding: '8px 15px',
-              borderRadius: '18px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              cursor: 'pointer'
+              borderColor: getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
               <span style={{
-                width: '12px', height: '12px', borderRadius: '50%',
+                width: '11px', height: '11px', borderRadius: '50%',
                 background: '#3b82f6', border: '2px solid #ffffff', flexShrink: 0,
                 boxShadow: '0 0 8px #38bdf8'
               }} />
-              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <span style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px', lineHeight: 1.15 }}>
+              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                <span className="you-are-here-meta">
                   <span>YOU ARE HERE • {STATIONS[station].name.toUpperCase()} {formatFloor(selectedFloor)} ({getFloorDepthLabel(selectedFloor === 'ALL' ? '0' : selectedFloor)})</span>
                   <span className="hud-layer-chip">
                     <FacilityIcon iconKey="layers" size={10} strokeWidth={2.2} />
                     {activeFloorUsesOsm ? 'OSM 3D' : 'BLUEPRINT'}
                   </span>
                 </span>
-                <span style={{ fontSize: '0.96rem', fontWeight: 900, letterSpacing: '0.2px', display: 'block' }}>
+                <span className="you-are-here-title">
                   {stripEmojiPrefix(startSpot.name)}
                 </span>
               </div>
@@ -2256,7 +2243,7 @@ export default function StationMap() {
       <div
         ref={mapContainerRef}
         className={isRidingCab ? 'elevator-cab-riding' : ''}
-        style={{ position: 'relative', zIndex: 2, height: '100vh', width: '100%' }}
+        style={{ position: 'relative', zIndex: 2, height: '100%', width: '100%' }}
       />
 
       {/* LAYER 2: On-screen navigation graphics (direction cone, glowing route line, and non-overlapping pointer lines) */}
@@ -2520,12 +2507,7 @@ export default function StationMap() {
       </div>
 
       {showIntelDrawer && (
-        <div style={{
-          position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 2000,
-          background: '#0f172a', color: 'white', padding: '20px',
-          borderTopLeftRadius: '24px', borderTopRightRadius: '24px',
-          boxShadow: '0 -10px 30px rgba(0,0,0,0.7)', maxHeight: '70vh', overflowY: 'auto'
-        }}>
+        <div className="intel-drawer-sheet">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
             <strong style={{ fontSize: '1.1rem', color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
               <FacilityIcon iconKey="intel" size={18} strokeWidth={2.2} />

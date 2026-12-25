@@ -1596,3 +1596,317 @@ body,
   padding: 3px 8px;
   border-radius: 999px;
 }
+
+/* ===== Dynamic Viewport Height, Base HUD Classes & Mobile Responsive Tuning ===== */
+html,
+body,
+#root {
+  height: 100vh !important;
+  height: 100dvh !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-wrapper {
+  height: 100vh;
+  height: 100dvh;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+.top-hud-stack {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 72%;
+  max-width: 500px;
+}
+
+.you-are-here-card {
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffffff;
+  border: 2px solid #38bdf8;
+  padding: 8px 15px;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.you-are-here-meta {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.15;
+}
+
+.you-are-here-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intel-drawer-sheet {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;
+  background: rgba(15, 23, 42, 0.98);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #ffffff;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  border-top: 1.5px solid rgba(56, 189, 248, 0.35);
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.72);
+  max-height: 72dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* Mobile & Portrait Phone Breakpoint */
+@media (max-width: 640px) {
+  /* Native pinch/two-finger gestures replace desktop zoom buttons on mobile */
+  .maplibregl-ctrl-top-right {
+    display: none;
+  }
+
+  .top-hud-stack {
+    top: calc(10px + env(safe-area-inset-top));
+    width: calc(100% - 20px);
+    max-width: none;
+    gap: 5px;
+  }
+
+  .you-are-here-card {
+    padding: 7px 11px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+
+  .you-are-here-meta {
+    font-size: 0.61rem;
+  }
+
+  .you-are-here-title {
+    font-size: 0.85rem;
+  }
+
+  .top-hud-zone-pill {
+    padding: 4px 8px;
+    font-size: 0.63rem;
+  }
+
+  .zen-mode-pill {
+    font-size: 0.68rem;
+    padding: 4px 10px;
+  }
+
+  /* Move compass & Heads-Up to mid-left safe zone (mirrors right Depth Ladder) */
+  .compass-widget {
+    top: 47%;
+    left: 8px;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  .compass-widget:hover {
+    transform: translateY(-50%) scale(1.05);
+  }
+
+  .compass-cardinal {
+    font-size: 7.5px;
+  }
+
+  .heads-up-pill {
+    top: calc(47% + 28px);
+    left: 8px;
+    padding: 4px 7px;
+    font-size: 9px;
+    gap: 3px;
+  }
+
+  /* Slimmer right-edge floor selector */
+  .depth-ladder {
+    right: 8px;
+    padding: 4px;
+    border-radius: 13px;
+    gap: 3px;
+  }
+
+  .depth-rung {
+    min-width: 42px;
+    padding: 4px 5px;
+    font-size: 9.5px;
+    border-radius: 7px;
+  }
+
+  .depth-rung-meters {
+    display: none;
+  }
+
+  /* Multi-floor stepper: Leg 1 & Leg 2 side-by-side, full-width thumb Board button below */
+  .multifloor-card {
+    padding: 8px 10px;
+    border-radius: 14px;
+    gap: 6px;
+    box-sizing: border-box;
+  }
+
+  .multifloor-steps {
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+
+  .multifloor-steps > :nth-child(1) {
+    order: 1;
+  }
+
+  .multifloor-steps > :nth-child(3) {
+    order: 2;
+  }
+
+  .mf-board-btn {
+    order: 3;
+    grid-column: 1 / -1;
+    padding: 7px 10px;
+    font-size: 0.76rem;
+  }
+
+  /* Compact bottom control hub with safe-area padding */
+  .smart-hub-card {
+    width: calc(100% - 16px);
+    max-width: none;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    border-radius: 18px;
+    padding: 8px 10px;
+    gap: 6px;
+    box-sizing: border-box;
+  }
+
+  .smart-hub-card.collapsed {
+    padding: 5px 10px 8px;
+    gap: 5px;
+  }
+
+  .peek-action-row {
+    gap: 5px;
+  }
+
+  .station-search-trigger {
+    padding: 6px 9px;
+    font-size: 0.72rem;
+    gap: 5px;
+  }
+
+  .peek-action-row .station-pill {
+    padding: 6px 9px;
+    font-size: 0.71rem;
+  }
+
+  /* Stack icon above label inside 4-column loadout strip so nothing clips */
+  .loadout-strip {
+    gap: 4px;
+  }
+
+  .loadout-pill {
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 3px;
+    font-size: 0.65rem;
+    border-radius: 10px;
+  }
+
+  /* Single-row horizontal swipe strips so expanded controls stay compact */
+  .floor-strip,
+  .station-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .floor-strip::-webkit-scrollbar,
+  .station-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .station-strip .station-pill {
+    flex-shrink: 0;
+  }
+
+  .zen-toggle-btn {
+    padding: 7px 8px;
+    font-size: 0.72rem;
+  }
+
+  /* Full-height comfortable Search Modal + 16px input prevents iOS Safari zoom */
+  .station-search-backdrop {
+    padding: calc(12px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .station-search-modal {
+    max-height: 84dvh;
+    border-radius: 16px;
+  }
+
+  .station-search-input {
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+
+  .edge-magnet-pill {
+    padding: 3px 7px;
+    font-size: 9px;
+    gap: 4px;
+  }
+
+  .landmark-dodged-pill {
+    max-width: calc(100vw - 86px);
+    padding: 4px 7px;
+    gap: 5px;
+  }
+
+  .intel-drawer-sheet {
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
+    max-height: 78dvh;
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+}
+
+/* Ultra-narrow screens (iPhone SE / small Android) */
+@media (max-width: 390px) {
+  .hud-layer-chip {
+    display: none;
+  }
+
+  .peek-action-row .station-pill {
+    padding: 5px 7px;
+    font-size: 0.68rem;
+  }
+}
