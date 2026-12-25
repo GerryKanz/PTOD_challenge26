@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   useStationCongestion,
   useOdptOperators,
@@ -6,23 +6,49 @@ import {
   useNetworkServiceStatus,
   translateOdptStatus
 } from './hooks/useOverpassStation';
+import {
+  FacilityIcon,
+  stripEmojiPrefix,
+  getTransitAccentColor
+} from './data/facilityIcons';
 
-const BUSY_COLORS = {
-  busy: { bg: 'rgba(220, 38, 38, 0.22)', border: '#f87171', text: '#fecaca', label: '🔴 BUSY HUB' },
-  normal: { bg: 'rgba(245, 158, 11, 0.22)', border: '#fbbf24', text: '#fde68a', label: '🟡 MODERATE' },
-  quiet: { bg: 'rgba(16, 185, 129, 0.22)', border: '#34d399', text: '#a7f3d0', label: '🟢 QUIET' }
+const BUSY_META = {
+  busy: { key: 'busy', label: 'BUSY HUB', barWidth: '92%' },
+  normal: { key: 'normal', label: 'MODERATE', barWidth: '58%' },
+  quiet: { key: 'quiet', label: 'QUIET', barWidth: '28%' }
 };
 
-export default function StationDetail({ operator, name, availableOperators = ['JR-East'], onSelectOperator }) {
+const getStatusSeverity = (status = '', text = '') => {
+  const combined = `${status} ${text}`;
+  if (combined.includes('見合わせ') || combined.includes('運休') || /suspend/i.test(combined)) {
+    return 'suspended';
+  }
+  if (combined.includes('遅延') || /delay/i.test(combined)) {
+    return 'delayed';
+  }
+  return 'normal';
+};
+
+export default function StationDetail({
+  operator,
+  name,
+  availableOperators = ['JR-East'],
+  onSelectOperator,
+  onSelectStationFeature
+}) {
   const [browseOperator, setBrowseOperator] = useState(operator || 'JR-East');
   const stationKey = (name || 'tokyo').toLowerCase();
+
+  useEffect(() => {
+    if (operator) setBrowseOperator(operator);
+  }, [operator]);
 
   const { data: station, isLoading, error } = useStationCongestion(stationKey, operator || 'JR-East');
   const { data: operators = [] } = useOdptOperators();
   const { data: networkStatus = [] } = useNetworkServiceStatus();
   const { data: mapStationsGeo, isLoading: loadingDirectory } = useOperatorMapStations(browseOperator);
 
-  const activeAlerts = networkStatus.filter((line) => {
+  const activeAlerts = (networkStatus || []).filter((line) => {
     const msg = `${line.status || ''} ${line.text || ''}`;
     return msg.trim() && !msg.includes('平常') && !/normal/i.test(msg);
   });
@@ -32,188 +58,273 @@ export default function StationDetail({ operator, name, availableOperators = ['J
     .sort((a, b) => (b.properties.passengers_per_day || 0) - (a.properties.passengers_per_day || 0))
     .slice(0, 12);
 
-  if (isLoading) return <p style={{ color: '#94a3b8' }}>Loading live ODPT intel for {name}...</p>;
-  if (error || !station) return <p style={{ color: '#f87171' }}>Could not load ODPT intel for {name}.</p>;
+  const maxRankedPassengers = directoryFeatures[0]?.properties?.passengers_per_day || 1;
 
-  const { congestion } = station;
-  const busyMeta = BUSY_COLORS[congestion.busy_level] || BUSY_COLORS.normal;
+  if (isLoading) {
+    return (
+      <div className="intel-state-box">
+        <FacilityIcon iconKey="intel" size={16} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
+        <span>Loading live ODPT intel for {name}...</span>
+      </div>
+    );
+  }
+
+  if (error || !station) {
+    return (
+      <div className="intel-state-box error">
+        <FacilityIcon iconKey="crowded" size={16} strokeWidth={2.2} />
+        <span>Could not load ODPT intel for {name}.</span>
+      </div>
+    );
+  }
+
+  const congestion = station.congestion || {};
+  const busyMeta = BUSY_META[congestion.busy_level] || BUSY_META.normal;
+  const delayMin = congestion.live_delay_minutes || 0;
+  const serviceList = station.service_status || [];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '0.84rem' }}>
+    <div className="intel-stack">
       {/* Station Header & Multi-Operator Hub Switcher */}
-      <div style={{ background: '#1e293b', padding: '12px 14px', borderRadius: '14px', border: '1px solid #334155' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.08rem', color: '#f8fafc' }}>
-              {station.name.en} {station.name.ja ? `(${station.name.ja})` : ''}
-            </h3>
-            <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-              Operator: <strong style={{ color: '#38bdf8' }}>{station.operator?.name || operator}</strong> • {station.id}
-            </span>
+      <div className="intel-card intel-hero-card">
+        <div className="intel-hero-top">
+          <div style={{ minWidth: 0 }}>
+            <div className="intel-station-title">
+              <span>{station.name?.en || name}</span>
+              {station.name?.ja && <span className="intel-station-ja">{station.name.ja}</span>}
+            </div>
+            <div className="intel-station-sub">
+              <span className="search-op-tag">{station.operator?.name || operator}</span>
+              <span className={`data-source-badge ${station.isLive ? 'live' : 'demo'}`}>
+                <span className={`status-dot ${station.isLive ? 'quiet' : 'muted'}`} aria-hidden="true" />
+                <span>{station.isLive ? 'LIVE ODPT' : 'DEMO'}</span>
+              </span>
+              {station.id && <span className="intel-station-id">{station.id}</span>}
+            </div>
           </div>
-          <span style={{
-            background: busyMeta.bg,
-            border: `1.5px solid ${busyMeta.border}`,
-            color: busyMeta.text,
-            padding: '4px 10px',
-            borderRadius: '999px',
-            fontSize: '0.73rem',
-            fontWeight: 900
-          }}>
-            {busyMeta.label}
+
+          <span className={`intel-busy-badge ${busyMeta.key}`}>
+            <span className={`status-dot ${busyMeta.key}`} aria-hidden="true" />
+            <span>{busyMeta.label}</span>
           </span>
         </div>
 
         {availableOperators.length > 1 && onSelectOperator && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>Switch hub carrier:</span>
-            {availableOperators.map((opCode) => (
-              <button
-                key={opCode}
-                onClick={() => {
-                  onSelectOperator(opCode);
-                  setBrowseOperator(opCode);
-                }}
-                style={{
-                  background: operator === opCode ? '#0284c7' : '#0f172a',
-                  color: '#ffffff',
-                  border: `1.5px solid ${operator === opCode ? '#7dd3fc' : '#475569'}`,
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  fontSize: '0.73rem',
-                  fontWeight: 800,
-                  cursor: 'pointer'
-                }}
-              >
-                {opCode}
-              </button>
-            ))}
+          <div className="intel-carrier-row">
+            <span className="intel-muted-label">Hub carrier:</span>
+            <div className="intel-chip-scroll">
+              {availableOperators.map((opCode) => (
+                <button
+                  key={opCode}
+                  className={`intel-op-chip ${operator === opCode ? 'active' : ''}`}
+                  onClick={() => {
+                    onSelectOperator(opCode);
+                    setBrowseOperator(opCode);
+                  }}
+                >
+                  {opCode}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
 
       {/* Passenger Survey & Live Delay Metrics */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
-        <div style={{ background: '#1e293b', padding: '10px 12px', borderRadius: '12px', borderLeft: '4px solid #38bdf8' }}>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700 }}>DAILY PASSENGERS ({congestion.survey_year})</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>
-            {congestion.passengers_per_day.toLocaleString()}
+      <div className="intel-kpi-grid">
+        <div className="intel-kpi-card accent-sky">
+          <div className="intel-kpi-label">
+            DAILY PASSENGERS {congestion.survey_year ? `(${congestion.survey_year})` : ''}
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+          <div className="intel-kpi-value">
+            {congestion.passengers_per_day != null
+              ? congestion.passengers_per_day.toLocaleString()
+              : 'N/A'}
+          </div>
+          <div className="intel-kpi-sub">
             {congestion.includes_alighting ? 'Boarding + Alighting' : 'Boarding only'}
           </div>
+          <div className="intel-density-track" aria-hidden="true">
+            <div className={`intel-density-fill ${busyMeta.key}`} style={{ width: busyMeta.barWidth }} />
+          </div>
         </div>
 
-        <div style={{
-          background: '#1e293b',
-          padding: '10px 12px',
-          borderRadius: '12px',
-          borderLeft: `4px solid ${(congestion.live_delay_minutes || 0) > 0 ? '#ef4444' : '#10b981'}`
-        }}>
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700 }}>LIVE TRAIN DELAY</div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: (congestion.live_delay_minutes || 0) > 0 ? '#fca5a5' : '#6ee7b7', marginTop: '2px' }}>
-            {(congestion.live_delay_minutes || 0) > 0 ? `+${congestion.live_delay_minutes} min avg` : '0 min (On Time)'}
+        <div className={`intel-kpi-card ${delayMin > 0 ? 'accent-red' : 'accent-emerald'}`}>
+          <div className="intel-kpi-label">LIVE TRAIN DELAY</div>
+          <div className={`intel-kpi-value ${delayMin > 0 ? 'text-delayed' : 'text-ontime'}`}>
+            {delayMin > 0 ? `+${delayMin} min avg` : '0 min (On Time)'}
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
-            {station.railways?.length || 0} connected ODPT lines
+          <div className="intel-kpi-sub">
+            <span className={`status-dot ${delayMin > 0 ? 'busy' : 'quiet'}`} aria-hidden="true" />
+            <span>{station.railways?.length || serviceList.length || 0} connected ODPT lines</span>
           </div>
         </div>
       </div>
 
-      {/* Station Line Statuses */}
-      <div style={{ background: '#1e293b', padding: '10px 14px', borderRadius: '12px' }}>
-        <strong style={{ color: '#e2e8f0', display: 'block', marginBottom: '6px' }}>🚆 Station Line Operating Status</strong>
-        {station.service_status.length === 0 ? (
-          <div style={{ color: '#94a3b8', fontSize: '0.76rem' }}>No active status bulletins reported for this operator&apos;s lines.</div>
+      {/* Station Line Operating Status */}
+      <div className="intel-card">
+        <div className="intel-section-head">
+          <span className="intel-section-title">
+            <FacilityIcon iconKey="train" size={14} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
+            <span>Station Line Operating Status</span>
+          </span>
+          <span className="intel-count-pill">{serviceList.length}</span>
+        </div>
+
+        {serviceList.length === 0 ? (
+          <div className="intel-empty-text">
+            No active status bulletins reported for this operator&apos;s lines.
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-            {station.service_status.map((line) => (
-              <div key={line.railway} style={{ background: '#0f172a', padding: '7px 10px', borderRadius: '8px', fontSize: '0.77rem' }}>
-                <div style={{ fontWeight: 800, color: '#38bdf8' }}>{translateOdptStatus(line.status, line.railway)}</div>
-                {line.text && <div style={{ color: '#cbd5e1', marginTop: '2px' }}>{line.text}</div>}
-              </div>
-            ))}
+          <div className="intel-line-list">
+            {serviceList.map((line, idx) => {
+              const severity = getStatusSeverity(line.status, line.text);
+              const translated = stripEmojiPrefix(translateOdptStatus(line.status, line.railway));
+              const accent =
+                severity === 'suspended'
+                  ? '#ef4444'
+                  : severity === 'delayed'
+                  ? '#f59e0b'
+                  : getTransitAccentColor(translated) || '#10b981';
+
+              return (
+                <div
+                  key={line.railway || idx}
+                  className={`intel-line-row ${severity}`}
+                  style={{ borderLeftColor: accent }}
+                >
+                  <div className="intel-line-headline">
+                    {severity === 'normal' ? (
+                      <span className="status-dot quiet" aria-hidden="true" />
+                    ) : (
+                      <FacilityIcon
+                        iconKey="crowded"
+                        size={13}
+                        strokeWidth={2.3}
+                        style={{ color: severity === 'suspended' ? '#f87171' : '#fbbf24' }}
+                      />
+                    )}
+                    <span>{translated}</span>
+                  </div>
+                  {line.text && <div className="intel-line-detail">{line.text}</div>}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Network-Wide Active ODPT Alerts (/api/v1/service-status) */}
-      <div style={{ background: '#1e293b', padding: '10px 14px', borderRadius: '12px' }}>
-        <strong style={{ color: '#fbbf24', display: 'block', marginBottom: '6px' }}>
-          🌐 Greater Tokyo Network Alerts ({activeAlerts.length} Active)
-        </strong>
+      {/* Greater Tokyo Network-Wide Active ODPT Alerts */}
+      <div className="intel-card">
+        <div className="intel-section-head">
+          <span className="intel-section-title" style={{ color: activeAlerts.length > 0 ? '#fbbf24' : '#a7f3d0' }}>
+            <FacilityIcon
+              iconKey={activeAlerts.length > 0 ? 'crowded' : 'check'}
+              size={14}
+              strokeWidth={2.3}
+            />
+            <span>Greater Tokyo Network Alerts</span>
+          </span>
+          <span className={`intel-count-pill ${activeAlerts.length > 0 ? 'warn' : 'ok'}`}>
+            {activeAlerts.length} Active
+          </span>
+        </div>
+
         {activeAlerts.length === 0 ? (
-          <div style={{ color: '#6ee7b7', fontSize: '0.76rem' }}>🟢 All reporting ODPT lines across Tokyo are running normally.</div>
+          <div className="intel-all-clear">
+            <span className="status-dot quiet" aria-hidden="true" />
+            <span>All reporting ODPT lines across Tokyo are running normally.</span>
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '130px', overflowY: 'auto' }}>
-            {activeAlerts.slice(0, 8).map((line) => (
-              <div key={line.railway} style={{ background: '#0f172a', padding: '6px 10px', borderRadius: '8px', fontSize: '0.75rem', borderLeft: '3px solid #f59e0b' }}>
-                <strong style={{ color: '#fde68a' }}>{line.railway.replace('odpt.Railway:', '')}</strong>: {line.text || line.status}
-              </div>
-            ))}
+          <div className="intel-alerts-scroll">
+            {activeAlerts.slice(0, 8).map((line, idx) => {
+              const cleanLine = (line.railway || 'Line')
+                .replace(/^odpt\.Railway:/i, '')
+                .replace(/\./g, ' • ');
+              return (
+                <div key={line.railway || idx} className="intel-alert-row">
+                  <strong className="intel-alert-line">{cleanLine}</strong>
+                  <span className="intel-alert-msg">{line.text || line.status}</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* 8-Operator Busyness Explorer (/api/v1/operators + /api/v1/map/stations) */}
-      <div style={{ background: '#1e293b', padding: '10px 14px', borderRadius: '12px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-          <strong style={{ color: '#38bdf8' }}>🏢 ODPT Operator Congestion Rankings</strong>
-          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-            {operators.map((op) => (
-              <button
-                key={op.code}
-                onClick={() => setBrowseOperator(op.code)}
-                style={{
-                  background: browseOperator === op.code ? '#2563eb' : '#0f172a',
-                  color: '#f8fafc',
-                  border: `1px solid ${browseOperator === op.code ? '#93c5fd' : '#334155'}`,
-                  padding: '2px 8px',
-                  borderRadius: '999px',
-                  fontSize: '0.69rem',
-                  fontWeight: 800,
-                  cursor: 'pointer'
-                }}
-              >
-                {op.name}
-              </button>
-            ))}
-          </div>
+      {/* 8-Operator Busyness Explorer */}
+      <div className="intel-card">
+        <div className="intel-section-head" style={{ marginBottom: '8px' }}>
+          <span className="intel-section-title">
+            <FacilityIcon iconKey="intel" size={14} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
+            <span>ODPT Operator Congestion Rankings</span>
+          </span>
+          {onSelectStationFeature && (
+            <span className="intel-muted-label">Tap to jump</span>
+          )}
+        </div>
+
+        <div className="intel-chip-scroll" style={{ marginBottom: '9px' }}>
+          {operators.map((op) => (
+            <button
+              key={op.code}
+              className={`intel-op-chip ${browseOperator === op.code ? 'active' : ''}`}
+              onClick={() => setBrowseOperator(op.code)}
+            >
+              {op.name}
+            </button>
+          ))}
         </div>
 
         {loadingDirectory ? (
-          <div style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Loading {browseOperator} passenger rankings...</div>
+          <div className="intel-empty-text">Loading {browseOperator} passenger rankings...</div>
+        ) : directoryFeatures.length === 0 ? (
+          <div className="intel-empty-text">No passenger survey rankings available for {browseOperator}.</div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '6px' }}>
-            {directoryFeatures.map((feat) => {
+          <div className="intel-rankings-grid">
+            {directoryFeatures.map((feat, idx) => {
               const p = feat.properties;
-              const badge = BUSY_COLORS[p.busy_level] || BUSY_COLORS.normal;
+              const level = BUSY_META[p.busy_level] ? p.busy_level : 'normal';
+              const pct = Math.max(12, Math.round((p.passengers_per_day / maxRankedPassengers) * 100));
+              const isCurrent =
+                (p.name || '').toLowerCase() === stationKey && p.operator === operator;
+
               return (
-                <div
+                <button
                   key={`${p.operator}-${p.name}`}
-                  style={{
-                    background: '#0f172a',
-                    padding: '6px 9px',
-                    borderRadius: '8px',
-                    borderLeft: `3px solid ${badge.border}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
+                  type="button"
+                  className={`intel-rank-card ${level} ${isCurrent ? 'current' : ''}`}
+                  onClick={() =>
+  onSelectStationFeature?.({
+    ...feat,
+    properties: {
+      operator: browseOperator,
+      ...feat.properties
+    }
+  })
+}
+                  title={onSelectStationFeature ? `Jump 3D map to ${p.name_en || p.name}` : undefined}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, color: '#f8fafc', fontSize: '0.76rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {p.name_en || p.name} {p.name_ja ? `(${p.name_ja})` : ''}
+                  <div className="intel-rank-top">
+                    <span className="intel-rank-num">#{idx + 1}</span>
+                    <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                      <div className="intel-rank-name">
+                        {p.name_en || p.name}
+                        {p.name_ja && <span className="intel-rank-ja">{p.name_ja}</span>}
+                      </div>
+                      <div className="intel-rank-count">
+                        {p.passengers_per_day.toLocaleString()}/day
+                      </div>
                     </div>
-                    <div style={{ fontSize: '0.67rem', color: '#94a3b8' }}>
-                      {p.passengers_per_day.toLocaleString()}/day
-                    </div>
+                    <span className={`intel-rank-pill ${level}`}>
+                      <span className={`status-dot ${level}`} aria-hidden="true" />
+                      <span>{level}</span>
+                    </span>
                   </div>
-                  <span style={{ color: badge.text, fontSize: '0.66rem', fontWeight: 900, textTransform: 'uppercase' }}>
-                    {p.busy_level}
-                  </span>
-                </div>
+                  <div className="intel-rank-bar-track" aria-hidden="true">
+                    <div className={`intel-rank-bar-fill ${level}`} style={{ width: `${pct}%` }} />
+                  </div>
+                </button>
               );
             })}
           </div>
@@ -222,7 +333,7 @@ export default function StationDetail({ operator, name, availableOperators = ['J
 
       {/* Backend Architecture Notes */}
       {station.notes?.length > 0 && (
-        <div style={{ fontSize: '0.71rem', color: '#94a3b8', lineHeight: 1.4 }}>
+        <div className="intel-notes-box">
           {station.notes.map((n, idx) => (
             <div key={idx}>• {n}</div>
           ))}

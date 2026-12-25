@@ -1910,3 +1910,554 @@ button {
     font-size: 0.68rem;
   }
 }
+
+/* Polished ODPT Station Intel Drawer */
+.intel-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.intel-drawer-backdrop .intel-drawer-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+}
+
+.intel-drawer-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.45);
+  margin: -6px auto 12px;
+}
+
+.intel-drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.75);
+}
+
+.intel-drawer-title {
+  font-size: 1.04rem;
+  color: #38bdf8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.intel-drawer-close {
+  background: rgba(30, 41, 59, 0.95);
+  color: #f1f5f9;
+  border: 1.5px solid #475569;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.intel-drawer-close:hover {
+  border-color: #f87171;
+  background: rgba(220, 38, 38, 0.22);
+}
+
+.intel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 0.83rem;
+}
+
+.intel-state-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(30, 41, 59, 0.75);
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.intel-state-box.error {
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+
+.intel-card {
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(71, 85, 105, 0.65);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.intel-hero-card {
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.92));
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.intel-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.intel-station-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.intel-station-ja {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.intel-station-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.intel-station-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intel-busy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.intel-busy-badge.busy {
+  background: rgba(220, 38, 38, 0.22);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+.intel-busy-badge.normal {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1.5px solid #fbbf24;
+  color: #fde68a;
+}
+
+.intel-busy-badge.quiet {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1.5px solid #34d399;
+  color: #a7f3d0;
+}
+
+.intel-carrier-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(51, 65, 85, 0.7);
+}
+
+.intel-muted-label {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.intel-chip-scroll {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.intel-chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.intel-op-chip {
+  background: rgba(15, 23, 42, 0.9);
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.intel-op-chip:hover {
+  border-color: #64748b;
+  color: #ffffff;
+}
+
+.intel-op-chip.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #7dd3fc;
+}
+
+.intel-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.intel-kpi-card {
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid rgba(71, 85, 105, 0.55);
+  border-left: 4px solid #38bdf8;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.intel-kpi-card.accent-red {
+  border-left-color: #ef4444;
+}
+
+.intel-kpi-card.accent-emerald {
+  border-left-color: #10b981;
+}
+
+.intel-kpi-label {
+  font-size: 0.67rem;
+  color: #94a3b8;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.intel-kpi-value {
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: #ffffff;
+  margin-top: 3px;
+}
+
+.intel-kpi-value.text-delayed {
+  color: #fca5a5;
+}
+
+.intel-kpi-value.text-ontime {
+  color: #6ee7b7;
+}
+
+.intel-kpi-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.intel-density-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  margin-top: 7px;
+  overflow: hidden;
+}
+
+.intel-density-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.intel-density-fill.busy {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.intel-density-fill.normal {
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+}
+
+.intel-density-fill.quiet {
+  background: linear-gradient(90deg, #0ea5e9, #10b981);
+}
+
+.intel-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.intel-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #e2e8f0;
+}
+
+.intel-count-pill {
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 900;
+}
+
+.intel-count-pill.warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.intel-count-pill.ok {
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+.intel-empty-text {
+  color: #94a3b8;
+  font-size: 0.76rem;
+}
+
+.intel-line-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intel-line-row {
+  background: rgba(15, 23, 42, 0.85);
+  border-left: 3px solid #10b981;
+  border-radius: 9px;
+  padding: 7px 10px;
+}
+
+.intel-line-headline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.intel-line-detail {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.intel-all-clear {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(6, 78, 59, 0.32);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.intel-alerts-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.intel-alert-row {
+  background: rgba(15, 23, 42, 0.88);
+  border-left: 3px solid #f59e0b;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.74rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.intel-alert-line {
+  color: #fde68a;
+  font-size: 0.72rem;
+}
+
+.intel-alert-msg {
+  color: #e2e8f0;
+  line-height: 1.3;
+}
+
+.intel-rankings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 7px;
+}
+
+.intel-rank-card {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid #334155;
+  border-left: 3px solid #fbbf24;
+  border-radius: 10px;
+  padding: 7px 9px;
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.intel-rank-card:hover {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: #38bdf8;
+}
+
+.intel-rank-card.current {
+  border-color: #38bdf8;
+  background: rgba(2, 132, 199, 0.2);
+}
+
+.intel-rank-card.busy {
+  border-left-color: #ef4444;
+}
+
+.intel-rank-card.quiet {
+  border-left-color: #10b981;
+}
+
+.intel-rank-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.intel-rank-num {
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #64748b;
+  min-width: 20px;
+  text-align: left;
+}
+
+.intel-rank-name {
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intel-rank-ja {
+  margin-left: 5px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.intel-rank-count {
+  font-size: 0.67rem;
+  color: #94a3b8;
+}
+
+.intel-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.intel-rank-pill.busy {
+  color: #fecaca;
+}
+
+.intel-rank-pill.normal {
+  color: #fde68a;
+}
+
+.intel-rank-pill.quiet {
+  color: #a7f3d0;
+}
+
+.intel-rank-bar-track {
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.65);
+  overflow: hidden;
+}
+
+.intel-rank-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.intel-rank-bar-fill.busy {
+  background: #f87171;
+}
+
+.intel-rank-bar-fill.normal {
+  background: #fbbf24;
+}
+
+.intel-rank-bar-fill.quiet {
+  background: #34d399;
+}
+
+.intel-notes-box {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(51, 65, 85, 0.55);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.7rem;
+  color: #94a3b8;
+  line-height: 1.45;
+}

@@ -12,6 +12,19 @@ export const LOADOUT_MODES = [
   { id: 'wheelchair', label: '♿ Step-Free', hint: 'Strictly zero-step paths, elevators & ramps only' },
 ];
 
+export const GENERIC_STATION_META = {
+  westLabel: 'WEST EXIT',
+  eastLabel: 'EAST EXIT',
+  westJa: '西口側',
+  eastJa: '東口側',
+  westShort: 'West Side',
+  eastShort: 'East Side',
+  lines1F: ['🛤️ West Platform (Tr 1•2)', 'Main Concourse Hall', '🛤️ East Platform (Tr 3•4)'],
+  exits1F: ['🚪 West Exit', '🚪 North Exit', '🚪 East Exit', '🚪 South Exit'],
+  exitsB1: ['🚪 Exit B1 (West)', '🚪 Exit B2 (North)', '🚪 Exit B3 (East)', '🚪 Exit B4 (South)'],
+  deepLines: ['🚇 B4F Underground Platform', '🚇 B5F Deep Transfer Line A', '🚇 B5F Deep Transfer Line B']
+};
+
 export const STATION_META = {
   tokyo: {
     westLabel: 'MARUNOUCHI',
@@ -24,6 +37,18 @@ export const STATION_META = {
     exits1F: ['🚪 Marunouchi Central', '🚪 Marunouchi North', '🚪 Yaesu Central', '🚪 Yaesu North'],
     exitsB1: ['🚪 Exit B1 (Marunouchi)', '🚪 Exit B2 (Otemachi)', '🚪 Yaesu Exit 1', '🚪 Gransta South'],
     deepLines: ['🚇 B4F Sobu Rapid (Tr 1•2)', '🚇 B5F Sobu N\'EX (Tr 3•4)', '🚇 B5F Keiyo Line (Tr 1•4)']
+  },
+  shinagawa: {
+    westLabel: 'TAKANAWA (WEST)',
+    eastLabel: 'KONAN (EAST)',
+    westJa: '高輪口側',
+    eastJa: '港南口側',
+    westShort: 'Takanawa Side',
+    eastShort: 'Konan Side',
+    lines1F: ['🛤️ Keikyu Line (Tr 1•2)', '🛤️ Yamanote / Tokaido', '🚄 Shinkansen (Tr 21•24)'],
+    exits1F: ['🚪 Takanawa Exit (West)', '🚪 Keikyu Main Gate', '🚪 Konan Exit (East)', '🚪 Central North Gate'],
+    exitsB1: ['🚪 Takanawa West B1', '🚪 Wing Takanawa Pass', '🚪 Konan Plaza B1', '🚪 Atre Skyway Link'],
+    deepLines: ['🚇 B4F Yokosuka / Sobu', '🚇 B5F Transfer Passage', '🚇 B5F Deep Lift Hall']
   },
   shinjuku: {
     westLabel: 'WEST GATE',
@@ -73,6 +98,20 @@ export const STATION_META = {
     exitsB1: ['🚪 Exit 1 (Ginza)', '🚪 Exit 5a (Hibiya)', '🚪 Exit 7 (Keisei)', '🚪 Shinobazu B1F'],
     deepLines: ['🚇 B2F Ginza & Hibiya', '🚇 B3F Shinkansen Hall', '🚇 B4F Shinkansen (Tr 19•22)']
   }
+};
+
+export const getStationMeta = (stationKey = '') => {
+  const raw = String(stationKey || '').toLowerCase().trim();
+  if (STATION_META[raw]) return STATION_META[raw];
+
+  const afterColon = raw.includes(':') ? raw.split(':').pop() : raw;
+  const dotPart = afterColon.includes('.') ? afterColon.split('.').pop() : afterColon;
+  const normalized = dotPart
+    .replace(/^(?:dyn|dynamic|odpt)[-_]/, '')
+    .replace(/^(?:jr[-_]?east|jr[-_]?central|tokyo[-_]?metro|toei|tokyu|odakyu|keikyu|keio|keisei|tobu|seibu|sotetsu|tx|rinkai|yurikamome|tama[-_]?monorail)[-_]/, '')
+    .replace(/[-_]?station$/, '');
+
+  return STATION_META[normalized] || GENERIC_STATION_META;
 };
 
 export const STATION_LANDMARKS = {
@@ -355,7 +394,7 @@ export const getHeadingSummary = (startCoords, destCoords, stationKey) => {
   else if (angleDeg >= 112.5 && angleDeg < 157.5) dir = 'North-West';
   else dir = 'West';
 
-  const meta = STATION_META[stationKey] || STATION_META.tokyo;
+  const meta = getStationMeta(stationKey);
   let sideCue = '';
   if (dLon < -0.00018) sideCue = ` toward ⬅ ${meta.westShort}`;
   else if (dLon > 0.00018) sideCue = ` toward ${meta.eastShort} ➡`;
@@ -391,7 +430,7 @@ export const buildTripData = (route3d) => {
 
 export const buildDetailedFloorLayout = (coords, lvl, stationKey) => {
   const [lat, lon] = coords;
-  const meta = STATION_META[stationKey] || STATION_META.tokyo;
+  const meta = getStationMeta(stationKey);
   const n = parseFloat(lvl === 'ALL' ? '0' : lvl);
   const floorName = formatFloor(lvl === 'ALL' ? '0' : lvl);
 
@@ -426,7 +465,7 @@ export const buildDetailedFloorLayout = (coords, lvl, stationKey) => {
     rooms.push(
       { id: '2f-east-west-deck', fillColor: '#334155', wallColor: '#1e293b', stroke: '#94a3b8', heightPx: 12, isCorridor: true, isPaid: false, hideLabel: true, name: '2F South Deck', corners: rect(lon - 0.0014, lat - 0.00095, lon + 0.0014, lat - 0.00055) },
       { id: '2f-chuo-elevated', fillColor: '#ea580c', wallColor: '#9a3412', stroke: '#fed7aa', heightPx: 26, isTrack: 'NS', isPaid: true, name: '🛤️ 2F Elevated Track', labelLatOffset: 0.0005, corners: rect(lon - 0.00135, lat - 0.0009, lon - 0.0008, lat + 0.00105) },
-      { id: '2f-shinkansen-mezz', fillColor: '#0284c7', wallColor: '#0369a1', stroke: '#7dd3fc', heightPx: 18, isPaid: true, name: '🚄 2F Transfer Hall', labelLatOffset: 0.0006, corners: rect(lon - 0.0006, lat + 0.0002, lon + 0.0006, lat + 0.00095) },
+      { id: '2f-shinkansen-mezz', fillColor: '#0284c7', wallColor: '#0369a1', stroke: '#7dd3fc', heightPx: 18, isPaid: true, name: '🎟️ 2F Transfer Hall', labelLatOffset: 0.0006, corners: rect(lon - 0.0006, lat + 0.0002, lon + 0.0006, lat + 0.00095) },
       { id: '2f-east-terrace', fillColor: '#0d9488', wallColor: '#0f766e', stroke: '#5eead4', heightPx: 18, isPaid: false, name: '🍼 2F Family Lounge', labelLatOffset: 0.0001, corners: rect(lon + 0.00075, lat - 0.00045, lon + 0.00135, lat + 0.00085) }
     );
     gateBarriers.push([[lon - 0.0006, lat + 0.00015], [lon + 0.0006, lat + 0.00015]]);

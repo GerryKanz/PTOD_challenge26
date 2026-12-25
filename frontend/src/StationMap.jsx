@@ -2507,30 +2507,39 @@ export default function StationMap() {
       </div>
 
       {showIntelDrawer && (
-        <div className="intel-drawer-sheet">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <strong style={{ fontSize: '1.1rem', color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-              <FacilityIcon iconKey="intel" size={18} strokeWidth={2.2} />
-              <span>Live ODPT Station Intel</span>
-            </strong>
-            <button
-              onClick={() => setShowIntelDrawer(false)}
-              style={{
-                background: '#ef4444', color: 'white', border: 'none', padding: '6px 14px',
-                borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer',
-                display: 'inline-flex', alignItems: 'center', gap: '5px'
+        <div className="intel-drawer-backdrop" onClick={() => setShowIntelDrawer(false)}>
+          <div className="intel-drawer-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="intel-drawer-handle" aria-hidden="true" />
+            <div className="intel-drawer-header">
+              <strong className="intel-drawer-title">
+                <FacilityIcon iconKey="intel" size={18} strokeWidth={2.2} />
+                <span>Live ODPT Station Intel</span>
+              </strong>
+              <button
+                className="intel-drawer-close"
+                onClick={() => setShowIntelDrawer(false)}
+              >
+                <FacilityIcon iconKey="close" size={13} strokeWidth={2.4} />
+                <span>Close</span>
+              </button>
+            </div>
+            <StationDetail
+              operator={selectedOperator}
+              name={STATIONS[station].apiName}
+              availableOperators={STATIONS[station].operators || ['JR-East']}
+              onSelectOperator={setSelectedOperator}
+              onSelectStationFeature={(feat) => {
+                try {
+                  const { stationKey, operator: opCode } = registerDynamicStation(feat);
+                  handleSelectStation(stationKey, opCode);
+                } catch (err) {
+                  console.error('Failed to jump to ranked station:', feat, err);
+                } finally {
+                  setShowIntelDrawer(false);
+                }
               }}
-            >
-              <FacilityIcon iconKey="close" size={13} strokeWidth={2.4} />
-              <span>Close</span>
-            </button>
+            />
           </div>
-          <StationDetail
-            operator={selectedOperator}
-            name={STATIONS[station].apiName}
-            availableOperators={STATIONS[station].operators || ['JR-East']}
-            onSelectOperator={setSelectedOperator}
-          />
         </div>
       )}
 
