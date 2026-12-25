@@ -80,6 +80,7 @@ export default function StationMap() {
   const [isHeadsUp, setIsHeadsUp] = useState(false);
   const [loadoutMode, setLoadoutMode] = useState('all'); // 'all' | 'stroller' | 'luggage' | 'wheelchair'
   const [isFlipped, setIsFlipped] = useState(false);
+  const [directoryScope, setDirectoryScope] = useState('floor'); // 'floor' | 'all'
   const [showIntelDrawer, setShowIntelDrawer] = useState(false);
   const [activeFilters, setActiveFilters] = useState([]);
   const [escapeActive, setEscapeActive] = useState(false);
@@ -87,6 +88,7 @@ export default function StationMap() {
   const [startSpot, setStartSpot] = useState(null);
   const [targetDest, setTargetDest] = useState(null);
   const [activeElevator, setActiveElevator] = useState(null);
+  const [multiFloorPlan, setMultiFloorPlan] = useState(null);
   const [ridingMessage, setRidingMessage] = useState(null);
   const [isRidingCab, setIsRidingCab] = useState(false);
   const [isPeekingPuck, setIsPeekingPuck] = useState(false);
@@ -147,6 +149,8 @@ export default function StationMap() {
     setEscapeActive(false);
     setTargetDest(null);
     setActiveElevator(null);
+    setMultiFloorPlan(null);
+    setDirectoryScope('floor');
     setExpandAlertText(false);
     setShowSearchModal(false);
     setSearchQuery('');
@@ -239,6 +243,264 @@ export default function StationMap() {
       pointFacilities: pts, roomLabels: labels, floorChecklist: checklist
     };
   }, [data, station, selectedFloor, activeFilters]);
+
+  // All-floors searchable directory (1F Street Exits + cross-floor Baby Rooms, Lockers, Oases & Ramps)
+  const allFloorsDestinations = useMemo(() => {
+    const stationInfo = STATIONS[station];
+    const items = [];
+
+    // 1F Street Exits first
+    const groundLayout = buildDetailedFloorLayout(stationInfo.coords, '0', station);
+    (groundLayout.exitBadges || []).forEach((ex) => {
+      items.push({
+        id: `exit-0-${ex.id}`,
+        name: stripEmojiPrefix(ex.text),
+        kind: 'Street Exit',
+        floor: '0',
+        coords: ex.coords,
+        isPaid: !!ex.isPaid,
+        isExit: true,
+        iconKey: 'exit',
+        semanticClass: 'pin-step-free'
+      });
+    });
+
+    // Cross-floor step-free amenities (skip escalators & elevators so destinations stay meaningful)
+    if (data?.features) {
+      floorsToDisplay.forEach((lvl) => {
+        data.features.forEach((f) => {
+          if (f.geometry.type !== 'Point') return;
+          if (!f.properties.isFacility || f.properties.isElevator) return;
+          if (f.properties.kind === 'Escalator' || f.properties.sonarType === 'crowded') return;
+          if (!f.properties.levels?.includes(lvl)) return;
+
+          items.push({
+            id: `all-${lvl}-${f.properties.id}`,
+            name: stripEmojiPrefix(f.properties.name),
+            kind: f.properties.kind || 'Facility',
+            floor: lvl,
+            coords: getFloorAdjustedCoords(f, lvl, stationInfo.coords),
+            isPaid: getFacilityPaidStatus(f),
+            isExit: false,
+            iconKey: resolveIconKey(f.properties),
+            semanticClass: getPinSemanticClass(f)
+          });
+        });
+      });
+    }
+
+    return items;
+  }, [data, station, floorsToDisplay]);
+
+  // Find the optimal step-free transfer elevator connecting originFloor and destFloor
+  const findBestTransferElevator = (originFloor, destFloor, originCoords, destCoords) => {
+    const elevators = (data?.features || []).filter(
+      (f) => f.geometry.type === 'Point' && f.properties.isElevator
+    );
+    if (elevators.length === 0) return null;
+
+    const directMatches = elevators.filter(
+      (f) => f.properties.levels?.includes(originFloor) && f.properties.levels?.includes(destFloor)
+    );
+    const originMatches = elevators.filter((f) => f.properties.levels?.includes(originFloor));
+    const pool = directMatches.length > 0 ? directMatches : originMatches.length > 0 ? originMatches : elevators;
+
+    const stationCoords = STATIONS[station].coords;
+    const scored = pool.map((f) => {
+      const originElevCoords = getFloorAdjustedCoords(f, originFloor, stationCoords);
+      const destElevCoords = getFloorAdjustedCoords(f, destFloor, stationCoords);
+      const access = getElevatorStreetAccess(f.properties.levels || []);
+      const walkScore =
+        metersBetween(originCoords, originElevCoords) +
+        metersBetween(destElevCoords, destCoords) -
+        (destFloor === '0' && access.isDirect ? 18 : 0);
+
+      return {
+        rawFeature: f,
+        id: f.properties.id,
+        name: stripEmojiPrefix(f.properties.name),
+        originCoords: originElevCoords,
+        destCoords: destElevCoords,
+        levels: f.properties.levels || [originFloor, destFloor],
+        isPaid: getFacilityPaidStatus(f),
+        isDirect: access.isDirect,
+        walkScore
+      };
+    });
+
+    scored.sort((a, b) => a.walkScore - b.walkScore);
+    return scored[0];
+  };
+
+  // Start either a single-floor route or a 2-leg step-free multi-floor elevator route
+  const startMultiFloorRoute = (destItem) => {
+    const originFloor = selectedFloor === 'ALL' ? '0' : selectedFloor;
+    const destFloor = destItem.floor || '0';
+    const cleanName = stripEmojiPrefix(destItem.name);
+    const destIconKey = destItem.iconKey || resolveIconKey(destItem);
+
+    // Same floor: standard direct route
+    if (originFloor === destFloor) {
+      setMultiFloorPlan(null);
+      setActiveElevator(null);
+      if (selectedFloor === 'ALL') {
+        skipStartResetRef.current = true;
+        setSelectedFloor(originFloor);
+      }
+      setTargetDest({
+        name: cleanName,
+        iconKey: destIconKey,
+        coords: destItem.coords,
+        isPaid: !!destItem.isPaid,
+        isElevator: false
+      });
+      setIsFlipped(false);
+      setIsHubCollapsed(true);
+      return;
+    }
+
+    const [stLat, stLon] = STATIONS[station].coords;
+    const currentOriginSpot = startSpot || {
+      name: `${formatFloor(originFloor)} Main Gate`,
+      coords: [stLon - 0.0012, stLat + 0.00065],
+      isPaid: false
+    };
+
+    const lift = findBestTransferElevator(originFloor, destFloor, currentOriginSpot.coords, destItem.coords);
+    if (!lift) {
+      setMultiFloorPlan(null);
+      setSelectedFloor(destFloor);
+      setTargetDest({
+        name: cleanName,
+        iconKey: destIconKey,
+        coords: destItem.coords,
+        isPaid: !!destItem.isPaid,
+        isElevator: false
+      });
+      setIsFlipped(false);
+      return;
+    }
+
+    const plan = {
+      originFloor,
+      destFloor,
+      originStartSpot: currentOriginSpot,
+      destination: {
+        name: cleanName,
+        coords: destItem.coords,
+        isPaid: !!destItem.isPaid,
+        iconKey: destIconKey,
+        kind: destItem.kind || 'Destination',
+        floor: destFloor
+      },
+      transferElevator: {
+        id: lift.id,
+        name: lift.name,
+        originCoords: lift.originCoords,
+        destCoords: lift.destCoords,
+        levels: lift.levels,
+        isPaid: lift.isPaid,
+        isDirect: lift.isDirect
+      },
+      leg1DistM: metersBetween(currentOriginSpot.coords, lift.originCoords),
+      leg2DistM: metersBetween(lift.destCoords, destItem.coords),
+      currentLeg: 1
+    };
+
+    setMultiFloorPlan(plan);
+    setActiveElevator(null);
+    if (selectedFloor !== originFloor) {
+      skipStartResetRef.current = true;
+      setSelectedFloor(originFloor);
+    }
+    setStartSpot(currentOriginSpot);
+    setTargetDest({
+      name: lift.name,
+      iconKey: 'elevator',
+      coords: lift.originCoords,
+      isPaid: lift.isPaid,
+      isElevator: true,
+      levels: lift.levels
+    });
+    setIsFlipped(false);
+    setIsHubCollapsed(true);
+  };
+
+  // Board the planned transfer elevator and seamlessly transition to Leg 2 on the destination floor
+  const handleBoardTransferLift = (planOverride) => {
+    const plan = planOverride || multiFloorPlan;
+    if (!plan) return;
+
+    const fromFloor = formatFloor(plan.originFloor);
+    const toFloor = formatFloor(plan.destFloor);
+    setRidingMessage(`Riding Lift: ${fromFloor} → ${toFloor}...`);
+    setIsRidingCab(true);
+
+    if (mapRef.current) {
+      mapRef.current.easeTo({ pitch: 38, zoom: 17.8, duration: 350 });
+    }
+
+    setTimeout(() => {
+      skipStartResetRef.current = true;
+      setSelectedFloor(plan.destFloor);
+      setStartSpot({
+        name: `${toFloor} Lift Doors (${plan.transferElevator.name})`,
+        coords: plan.transferElevator.destCoords,
+        isPaid: plan.transferElevator.isPaid
+      });
+      setActiveElevator(null);
+      setIsPeekingPuck(false);
+      setPeekingLandmarkId(null);
+      setMultiFloorPlan((prev) => (prev ? { ...prev, currentLeg: 2 } : null));
+      setTargetDest({
+        name: plan.destination.name,
+        iconKey: plan.destination.iconKey,
+        coords: plan.destination.coords,
+        isPaid: plan.destination.isPaid,
+        isElevator: false
+      });
+    }, 350);
+
+    setTimeout(() => {
+      setIsRidingCab(false);
+      setRidingMessage(null);
+    }, 900);
+  };
+
+  // Allow switching back to inspect Leg 1 or jumping forward to Leg 2 from the stepper
+  const handleSelectPlanLeg = (legNum) => {
+    if (!multiFloorPlan) return;
+    if (legNum === 2) {
+      if (multiFloorPlan.currentLeg !== 2 || selectedFloor !== multiFloorPlan.destFloor) {
+        handleBoardTransferLift(multiFloorPlan);
+      }
+      return;
+    }
+    if (legNum === 1 && (multiFloorPlan.currentLeg !== 1 || selectedFloor !== multiFloorPlan.originFloor)) {
+      skipStartResetRef.current = true;
+      setSelectedFloor(multiFloorPlan.originFloor);
+      setStartSpot(multiFloorPlan.originStartSpot);
+      setMultiFloorPlan((prev) => (prev ? { ...prev, currentLeg: 1 } : null));
+      setTargetDest({
+        name: multiFloorPlan.transferElevator.name,
+        iconKey: 'elevator',
+        coords: multiFloorPlan.transferElevator.originCoords,
+        isPaid: multiFloorPlan.transferElevator.isPaid,
+        isElevator: true,
+        levels: multiFloorPlan.transferElevator.levels
+      });
+    }
+  };
+
+  const handleQuickStreetExit = () => {
+    const streetExits = allFloorsDestinations.filter((d) => d.isExit);
+    if (streetExits.length === 0) return;
+    const refCoords = startSpot?.coords || [STATIONS[station].coords[1], STATIONS[station].coords[0]];
+    const nearest = [...streetExits].sort(
+      (a, b) => metersBetween(refCoords, a.coords) - metersBetween(refCoords, b.coords)
+    )[0];
+    startMultiFloorRoute(nearest);
+  };
 
   // 3D Multi-Level Stack + Elevator Collars + Wide Gate Notches + Platform Car Numbers
   const {
@@ -552,19 +814,21 @@ export default function StationMap() {
     if (activeFilters.length > 0) {
       const firstMatch = pointFacilities.find((f) => f.properties.isFacility && activeFilters.includes(f.properties.category));
       if (firstMatch) {
+        setMultiFloorPlan(null);
         setTargetDest({
           name: firstMatch.properties.name,
           icon: firstMatch.properties.icon,
+          iconKey: resolveIconKey(firstMatch.properties),
           coords: firstMatch.geometry.coordinates,
           isPaid: firstMatch.properties.isPaidZone,
           isElevator: !!firstMatch.properties.isElevator,
           levels: firstMatch.properties.levels
         });
       }
-    } else if (!escapeActive && !activeElevator) {
+    } else if (!escapeActive && !activeElevator && !multiFloorPlan) {
       setTargetDest(null);
     }
-  }, [activeFilters, pointFacilities, escapeActive, activeElevator]);
+  }, [activeFilters, pointFacilities, escapeActive, activeElevator, multiFloorPlan]);
 
   const handleRideElevator = (targetLvl, elev) => {
     const fromFloor = formatFloor(selectedFloor);
@@ -585,6 +849,7 @@ export default function StationMap() {
         isPaid: elev.isPaid ?? true
       });
       setActiveElevator(null);
+      setMultiFloorPlan(null);
       setIsPeekingPuck(false);
       setPeekingLandmarkId(null);
 
@@ -601,6 +866,7 @@ export default function StationMap() {
           setTargetDest({
             name: preferred.properties.name,
             icon: preferred.properties.icon || '🌿',
+            iconKey: resolveIconKey(preferred.properties),
             coords: preferred.geometry.coordinates,
             isPaid: getFacilityPaidStatus(preferred)
           });
@@ -640,7 +906,6 @@ export default function StationMap() {
       setCameraTick((t) => t + 1);
     };
 
-    // Allow for heads-up on manual user rotation
     const handleManualRotate = (e) => {
       if (e?.originalEvent) setIsHeadsUp(false);
     };
@@ -839,6 +1104,8 @@ export default function StationMap() {
     });
   }, [isHeadsUp, activeRoutePoints]);
 
+  const activeTransferLiftId = multiFloorPlan?.transferElevator?.id || null;
+
   // Build base 3D WebGL layers
   useEffect(() => {
     const overlay = deckOverlayRef.current;
@@ -931,14 +1198,24 @@ export default function StationMap() {
         id: 'elevator-shafts-3d',
         data: deckElevatorShafts,
         diskResolution: 14,
-        radius: 3.4,
+        radius: activeTransferLiftId ? 4.2 : 3.4,
         extruded: true,
         material: DECK_MATERIAL,
         getPosition: (d) => d.position,
         getElevation: (d) => d.elevation,
-        getFillColor: [56, 189, 248, selectedFloor === 'ALL' ? 190 : 110],
-        getLineColor: [186, 230, 253, 230],
-        stroked: true
+        getFillColor: (d) =>
+          d.id === activeTransferLiftId
+            ? [16, 235, 175, 225]
+            : [56, 189, 248, selectedFloor === 'ALL' ? 190 : 110],
+        getLineColor: (d) =>
+          d.id === activeTransferLiftId
+            ? [255, 255, 255, 255]
+            : [186, 230, 253, 230],
+        stroked: true,
+        updateTriggers: {
+          getFillColor: [selectedFloor, activeTransferLiftId],
+          getLineColor: [activeTransferLiftId]
+        }
       }),
 
       ...(deckElevatorCollars.length > 0 ? [
@@ -1012,6 +1289,7 @@ export default function StationMap() {
     deckElevatorCollars,
     deckCarLabels,
     activeRoutePoints,
+    activeTransferLiftId,
     selectedFloor,
     isZenMode,
     station,
@@ -1059,7 +1337,7 @@ export default function StationMap() {
         deckOverlayRef.current.setProps({ layers: baseLayersRef.current });
       }
     };
-  }, [activeRoutePoints, deckPolygons, deckOsmCorridors, isZenMode, selectedFloor, loadoutMode]);
+  }, [activeRoutePoints, deckPolygons, deckOsmCorridors, activeTransferLiftId, isZenMode, selectedFloor, loadoutMode]);
 
   // Render MapLibre Markers (JIS Exit Badges, Smart Clustered Facility Pins, Wide IC Gate, Blue Puck)
   useEffect(() => {
@@ -1073,11 +1351,12 @@ export default function StationMap() {
       exitBadges.forEach((ex) => {
         const cleanExitName = stripEmojiPrefix(ex.text);
         if (startSpot?.name === ex.text || startSpot?.name === cleanExitName) return;
+        const isExitTarget = targetDest?.name === cleanExitName;
         const el = document.createElement('div');
         el.className = 'jis-exit-marker';
-        el.style.zIndex = '20';
+        el.style.zIndex = isExitTarget ? '520' : '20';
         el.innerHTML = `
-          <div class="jis-exit-badge ${zoomTier === 'mid' ? 'compact' : ''}">
+          <div class="jis-exit-badge ${zoomTier === 'mid' ? 'compact' : ''} ${isExitTarget ? 'is-target' : ''}">
             <span class="jis-exit-icon">${getFacilitySvgMarkup('exit', zoomTier === 'mid' ? 12 : 14, 2.3)}</span>
             <span class="jis-exit-name">${cleanExitName}</span>
             ${zoomTier === 'close' ? `<span class="zone-pill-mini ${ex.isPaid ? 'paid' : 'free'}">${ex.isPaid ? 'IC' : 'FREE'}</span>` : ''}
@@ -1097,7 +1376,13 @@ export default function StationMap() {
       const [lon, lat] = fac.geometry.coordinates;
       const isSonar = fac.properties.isSonar;
       const sonarClass = fac.properties.sonarType === 'crowded' ? 'sonar-crowded' : 'sonar-oasis';
-      const isTarget = targetDest?.name === fac.properties.name;
+      const isPlannedLift =
+        multiFloorPlan?.currentLeg === 1 &&
+        fac.properties.id === multiFloorPlan.transferElevator?.id;
+      const isTarget =
+        targetDest?.name === fac.properties.name ||
+        targetDest?.name === stripEmojiPrefix(fac.properties.name) ||
+        isPlannedLift;
       const kind = fac.properties.kind || '';
       const cat = fac.properties.category || '';
       const isEscalator = kind === 'Escalator';
@@ -1122,7 +1407,9 @@ export default function StationMap() {
       el.style.zIndex = isTarget ? '500' : '100';
       el.style.opacity = isDimmed ? '0.22' : '1';
       el.style.pointerEvents = isStrictBlocked ? 'none' : 'auto';
-      el.title = streetAccess
+      el.title = isPlannedLift
+        ? `${fac.properties.name} — Tap to board lift to ${formatFloor(multiFloorPlan.destFloor)}`
+        : streetAccess
         ? `${fac.properties.name} • ${stripEmojiPrefix(streetAccess.label)} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
         : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
 
@@ -1137,9 +1424,18 @@ export default function StationMap() {
       el.onclick = (e) => {
         if (fac.properties.sonarType === 'crowded') return;
         e.stopPropagation();
+
+        // Tapping the highlighted transfer lift during Leg 1 boards it directly
+        if (isPlannedLift) {
+          handleBoardTransferLift(multiFloorPlan);
+          return;
+        }
+
+        setMultiFloorPlan(null);
         setTargetDest({
           name: fac.properties.name,
           icon: fac.properties.icon || '🌿',
+          iconKey: resolveIconKey(fac.properties),
           coords: [lon, lat],
           isPaid: fac.properties.isPaidZone,
           isElevator,
@@ -1164,12 +1460,13 @@ export default function StationMap() {
     if (zoomTier === 'close') {
       pointFacilities.forEach(renderSingleFacility);
     } else {
-      // Cluster overlapping pins when zoomed out so the station stays clean & readable
       const clusterRadiusPx = zoomTier === 'far' ? 96 : 56;
       const clusterable = [];
 
       pointFacilities.forEach((fac) => {
-        const isTarget = targetDest?.name === fac.properties.name;
+        const isTarget =
+          targetDest?.name === fac.properties.name ||
+          (multiFloorPlan?.currentLeg === 1 && fac.properties.id === multiFloorPlan.transferElevator?.id);
         if (isTarget) {
           renderSingleFacility(fac);
         } else {
@@ -1257,7 +1554,7 @@ export default function StationMap() {
       const m = new maplibregl.Marker({ element: puckEl, draggable: false }).setLngLat(startSpot.coords).addTo(map);
       markersRef.current.push(m);
     }
-  }, [exitBadges, pointFacilities, selectedFloor, showLabels, startSpot, targetDest, icGateCrossCoord, isPeekingPuck, isZenMode, loadoutMode, zoomTier]);
+  }, [exitBadges, pointFacilities, selectedFloor, showLabels, startSpot, targetDest, multiFloorPlan, icGateCrossCoord, isPeekingPuck, isZenMode, loadoutMode, zoomTier]);
 
   const projectPt = (lon, lat) => {
     if (!mapRef.current) return { x: -1000, y: -1000 };
@@ -1459,8 +1756,8 @@ export default function StationMap() {
     const cy = h / 2;
     const minX = isNarrow ? 74 : 84;
     const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 64 : 74));
-    const hasTallTopHud = Boolean(targetDest || activeElevator);
-    const minY = hasTallTopHud ? (isNarrow ? 212 : 196) : 118;
+    const hasTallTopHud = Boolean(targetDest || activeElevator || multiFloorPlan);
+    const minY = hasTallTopHud ? (isNarrow ? 228 : 212) : 118;
     const bottomReserve = isHubCollapsed ? (isNarrow ? 148 : 134) : (isNarrow ? 275 : 242);
     const maxY = Math.max(minY + 60, h - bottomReserve);
 
@@ -1469,7 +1766,7 @@ export default function StationMap() {
       candidateTargets.push({
         id: 'magnet-dest',
         label: stripEmojiPrefix(targetDest.name),
-        iconKey: resolveIconKey(targetDest),
+        iconKey: targetDest.iconKey || resolveIconKey(targetDest),
         coords: targetDest.coords,
         isDest: true
       });
@@ -1553,6 +1850,7 @@ export default function StationMap() {
     startSpot,
     targetDest,
     activeElevator,
+    multiFloorPlan,
     isHubCollapsed,
     exitBadges,
     sideSigns,
@@ -1579,6 +1877,10 @@ export default function StationMap() {
 
   const activeLoadoutObj = LOADOUT_MODES.find((m) => m.id === loadoutMode);
   const activeElevStreetAccess = activeElevator ? getElevatorStreetAccess(activeElevator.levels) : null;
+  const isOffGroundFloor = selectedFloor !== '0' && selectedFloor !== 'ALL';
+  const planGoingUp = multiFloorPlan
+    ? parseFloat(multiFloorPlan.destFloor) > parseFloat(multiFloorPlan.originFloor)
+    : true;
 
   return (
     <div className={`map-wrapper ${isZenMode ? 'zen-mode-active' : ''}`}>
@@ -1617,6 +1919,7 @@ export default function StationMap() {
               setTargetDest({
                 name: candidate.properties.name,
                 icon: candidate.properties.icon || '🛗',
+                iconKey: resolveIconKey(candidate.properties),
                 coords: candidate.geometry.coordinates,
                 isPaid: candidate.properties.isPaidZone,
                 isElevator: !!candidate.properties.isElevator,
@@ -1643,14 +1946,16 @@ export default function StationMap() {
         </button>
         {floorsToDisplay.map((lvl) => {
           const isCurrent = selectedFloor === lvl;
-          const liftServes = activeElevator?.levels?.includes(lvl);
+          const liftServes =
+            activeElevator?.levels?.includes(lvl) ||
+            (multiFloorPlan && (lvl === multiFloorPlan.originFloor || lvl === multiFloorPlan.destFloor));
           const flowStatus = getBreathabilityStatus(lvl);
           return (
             <button
               key={`ladder-${lvl}`}
               className={`depth-rung ${isCurrent ? 'active' : ''} ${liftServes ? 'lift-reachable' : ''}`}
               style={{ '--rung-color': getFloorColor(lvl) }}
-              title={liftServes ? `Selected elevator reaches ${formatFloor(lvl)}` : `Switch to ${formatFloor(lvl)}`}
+              title={liftServes ? `Route / elevator connects ${formatFloor(lvl)}` : `Switch to ${formatFloor(lvl)}`}
               onClick={() => setSelectedFloor(lvl)}
             >
               <span className="depth-rung-top">
@@ -1735,9 +2040,116 @@ export default function StationMap() {
           </div>
         )}
 
-        {startSpot && targetDest && !ridingMessage && (
+        {/* MULTI-FLOOR STEP-FREE ROUTE STEPPER CARD */}
+        {multiFloorPlan && !ridingMessage && (
+          <div className="multifloor-card">
+            <div className="multifloor-header">
+              <span className="multifloor-title">
+                <FacilityIcon iconKey="layers" size={13} strokeWidth={2.3} style={{ color: '#67e8f9' }} />
+                <span>STEP-FREE MULTI-FLOOR</span>
+                <span className="multifloor-floor-badge" style={{ background: getFloorColor(multiFloorPlan.originFloor) }}>
+                  {formatFloor(multiFloorPlan.originFloor)}
+                </span>
+                <FacilityIcon iconKey="arrowRight" size={12} strokeWidth={2.5} style={{ color: '#94a3b8' }} />
+                <span className="multifloor-floor-badge" style={{ background: getFloorColor(multiFloorPlan.destFloor) }}>
+                  {formatFloor(multiFloorPlan.destFloor)}
+                </span>
+              </span>
+              <button
+                className="hud-inline-clear"
+                style={{ border: 'none', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => {
+                  setMultiFloorPlan(null);
+                  setTargetDest(null);
+                  setActiveElevator(null);
+                  setEscapeActive(false);
+                }}
+              >
+                <FacilityIcon iconKey="close" size={11} strokeWidth={2.4} />
+                <span>Clear</span>
+              </button>
+            </div>
+
+            <div className="multifloor-steps">
+              <button
+                className={`mf-step ${multiFloorPlan.currentLeg === 1 ? 'active' : 'done'}`}
+                onClick={() => handleSelectPlanLeg(1)}
+                title="View Leg 1 on origin floor"
+              >
+                <span className="mf-step-badge">
+                  {multiFloorPlan.currentLeg > 1 ? <FacilityIcon iconKey="check" size={11} strokeWidth={2.6} /> : '1'}
+                </span>
+                <div className="mf-step-text">
+                  <strong>{formatFloor(multiFloorPlan.originFloor)} Walk</strong>
+                  <span>{multiFloorPlan.transferElevator.name} (~{multiFloorPlan.leg1DistM}m)</span>
+                </div>
+              </button>
+
+              <button
+                className={`mf-board-btn ${multiFloorPlan.currentLeg === 1 ? 'ready' : 'done'}`}
+                onClick={() => handleBoardTransferLift(multiFloorPlan)}
+                title={`Take ${multiFloorPlan.transferElevator.name} to ${formatFloor(multiFloorPlan.destFloor)}`}
+              >
+                <FacilityIcon iconKey="elevator" size={14} strokeWidth={2.3} />
+                <span>
+                  {multiFloorPlan.currentLeg === 1
+                    ? `Board → ${formatFloor(multiFloorPlan.destFloor)}`
+                    : `${formatFloor(multiFloorPlan.destFloor)} Arrived`}
+                </span>
+                {multiFloorPlan.currentLeg === 1 && (
+                  <FacilityIcon iconKey={planGoingUp ? 'chevronUp' : 'chevronDown'} size={13} strokeWidth={2.6} />
+                )}
+              </button>
+
+              <button
+                className={`mf-step ${multiFloorPlan.currentLeg === 2 ? 'active' : 'upcoming'}`}
+                onClick={() => handleSelectPlanLeg(2)}
+                title="Jump to Leg 2 on destination floor"
+              >
+                <span className="mf-step-badge">2</span>
+                <div className="mf-step-text">
+                  <strong>{formatFloor(multiFloorPlan.destFloor)} Arrive</strong>
+                  <span>{multiFloorPlan.destination.name} (~{multiFloorPlan.leg2DistM}m)</span>
+                </div>
+              </button>
+            </div>
+
+            <div className="multifloor-subrow">
+              {headingSummary && (
+                <span style={{ color: '#fef08a', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <FacilityIcon iconKey="compass" size={12} strokeWidth={2.2} />
+                  <span>{stripEmojiPrefix(headingSummary)}</span>
+                </span>
+              )}
+              {startSpot && targetDest && startSpot.isPaid !== targetDest.isPaid && (
+                <span className="zone-pill-mini paid">CROSSES IC GATE</span>
+              )}
+              {multiFloorPlan.transferElevator.isDirect && (
+                <span className="zone-pill-mini free">DIRECT LIFT</span>
+              )}
+            </div>
+
+            {routeBreadcrumbs.length > 0 && (
+              <div style={{ fontSize: '0.71rem', fontWeight: 700, color: '#e0f2fe', display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                <span>Signs:</span>
+                {routeBreadcrumbs.map((lm, i) => (
+                  <span key={lm.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <FacilityIcon iconKey={resolveLandmarkIconKey(lm)} size={11} strokeWidth={2.1} />
+                    <strong style={{ color: '#fef08a' }}>{lm.ja}</strong> ({lm.label})
+                    {i < routeBreadcrumbs.length - 1 && (
+                      <FacilityIcon iconKey="arrowRight" size={10} strokeWidth={2.4} style={{ opacity: 0.85 }} />
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SINGLE-FLOOR ROUTE BANNER (hidden when multiFloorPlan stepper is active) */}
+        {startSpot && targetDest && !multiFloorPlan && !ridingMessage && (
           <div
-            onClick={() => { setTargetDest(null); setActiveElevator(null); }}
+            onClick={() => { setTargetDest(null); setActiveElevator(null); setEscapeActive(false); }}
             style={{
               background: 'linear-gradient(90deg, #0284c7, #059669)', color: '#ffffff',
               padding: '8px 15px', borderRadius: '14px', border: '1.5px solid rgba(255,255,255,0.65)',
@@ -1749,7 +2161,7 @@ export default function StationMap() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <FacilityIcon iconKey="arrowRight" size={14} strokeWidth={2.4} />
-                <FacilityIcon facility={targetDest} size={15} />
+                <FacilityIcon facility={targetDest} iconKey={targetDest.iconKey} size={15} />
                 <span>{stripEmojiPrefix(targetDest.name)}</span>
                 {startSpot.isPaid !== targetDest.isPaid && (
                   <span className="zone-pill-mini paid">CROSSES IC GATE</span>
@@ -1785,7 +2197,7 @@ export default function StationMap() {
           </div>
         )}
 
-        {activeElevator && !ridingMessage && (
+        {activeElevator && !multiFloorPlan && !ridingMessage && (
           <div style={{
             background: 'rgba(15, 23, 42, 0.96)', border: '2px solid #38bdf8', color: '#ffffff',
             padding: '8px 14px', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '6px',
@@ -2349,12 +2761,17 @@ export default function StationMap() {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedFloor('0');
                         setEscapeActive(true);
                         setIsZenMode(true);
-                        setIsHubCollapsed(true);
                         const [lat, lon] = STATIONS[station].coords;
-                        setTargetDest({ name: '1F South Oasis', icon: '🌿', coords: [lon, lat - 0.00075], isPaid: false });
+                        startMultiFloorRoute({
+                          name: '1F South Plaza & Oasis',
+                          coords: [lon, lat - 0.00075],
+                          isPaid: false,
+                          floor: '0',
+                          iconKey: 'oasis',
+                          kind: 'Rest Oasis'
+                        });
                       }}
                       style={{
                         background: 'rgba(15,23,42,0.85)',
@@ -2390,7 +2807,7 @@ export default function StationMap() {
               </div>
             )}
 
-            {/* Always-Accessible Quick Search & Intel Row */}
+            {/* Always-Accessible Quick Search, Street Exit & Intel Row */}
             <div className="peek-action-row">
               <button
                 className="station-search-trigger"
@@ -2402,6 +2819,16 @@ export default function StationMap() {
                 </span>
                 <FacilityIcon iconKey="chevronDown" size={13} strokeWidth={2.4} style={{ color: '#94a3b8' }} />
               </button>
+              {isOffGroundFloor && !multiFloorPlan && (
+                <button
+                  onClick={handleQuickStreetExit}
+                  className="station-pill hud-btn-inline street-exit-quick-btn"
+                  title="Plan step-free elevator route to nearest 1F street exit"
+                >
+                  <FacilityIcon iconKey="exit" size={13} strokeWidth={2.3} />
+                  <span>1F Exit</span>
+                </button>
+              )}
               <button
                 onClick={() => setShowIntelDrawer(true)}
                 className="station-pill hud-btn-inline"
@@ -2412,12 +2839,16 @@ export default function StationMap() {
               </button>
               {isHubCollapsed && (
                 <button
-                  onClick={() => setIsFlipped(true)}
+                  onClick={() => {
+                    setDirectoryScope('all');
+                    setIsFlipped(true);
+                  }}
                   className="station-pill hud-btn-inline"
                   style={{ background: '#3b82f6', color: '#ffffff', flexShrink: 0 }}
+                  title="Open floor & multi-floor destination directory"
                 >
                   <FacilityIcon iconKey="list" size={13} strokeWidth={2.2} />
-                  <span>{formatFloor(selectedFloor)} ({floorChecklist.length})</span>
+                  <span>Route</span>
                 </button>
               )}
             </div>
@@ -2441,7 +2872,12 @@ export default function StationMap() {
                 <div className="floor-strip">
                   <button
                     className={`hud-filter-chip ${activeFilters.length === 0 ? 'all-active' : ''}`}
-                    onClick={() => { setActiveFilters([]); setTargetDest(null); setActiveElevator(null); }}
+                    onClick={() => {
+                      setActiveFilters([]);
+                      setTargetDest(null);
+                      setActiveElevator(null);
+                      setMultiFloorPlan(null);
+                    }}
                   >
                     <FacilityIcon iconKey={activeFilters.length === 0 ? 'check' : 'reset'} size={13} />
                     <span>{activeFilters.length === 0 ? 'All Pins' : 'Reset'}</span>
@@ -2486,9 +2922,16 @@ export default function StationMap() {
                     <FacilityIcon iconKey="tag" size={14} strokeWidth={2.1} />
                     <span>{showLabels ? 'Signs: ON' : 'Signs: OFF'}</span>
                   </button>
-                  <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn hud-btn-inline" style={{ flex: 1.2, background: '#3b82f6' }}>
-                    <FacilityIcon iconKey="list" size={14} strokeWidth={2.2} />
-                    <span>{formatFloor(selectedFloor)} List ({floorChecklist.length})</span>
+                  <button
+                    onClick={() => {
+                      setDirectoryScope('all');
+                      setIsFlipped(true);
+                    }}
+                    className="zen-toggle-btn hud-btn-inline"
+                    style={{ flex: 1.2, background: '#3b82f6' }}
+                  >
+                    <FacilityIcon iconKey="layers" size={14} strokeWidth={2.2} />
+                    <span>Routes &amp; List</span>
                   </button>
                 </div>
               </>
@@ -2496,73 +2939,132 @@ export default function StationMap() {
           </>
         ) : (
           <div className="facility-flip-side" style={{ color: 'white' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <strong style={{ fontSize: '1rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+              <strong style={{ fontSize: '0.96rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <FacilityIcon iconKey="landmark" size={16} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
-                <span>{STATIONS[station].name} — {formatFloor(selectedFloor)} ({floorChecklist.length})</span>
+                <span>{STATIONS[station].name} Routes</span>
               </strong>
               <button
                 onClick={() => setIsFlipped(false)}
                 className="hud-btn-inline"
-                style={{ background: '#334155', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer' }}
+                style={{ background: '#334155', color: 'white', border: 'none', padding: '5px 11px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 'bold', cursor: 'pointer' }}
               >
                 <FacilityIcon iconKey="arrowLeft" size={13} strokeWidth={2.4} />
-                <span>Back to 3D Map</span>
+                <span>Back to Map</span>
               </button>
             </div>
 
-            <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {floorChecklist.map((item) => {
-                const accessTag = item.properties.isElevator ? getElevatorStreetAccess(item.properties.levels) : null;
-                return (
-                  <div
-                    key={item.properties.id}
-                    onClick={() => {
-                      if (item.geometry.type === 'Point') {
-                        setTargetDest({
-                          name: item.properties.name,
-                          icon: item.properties.icon || '🛗',
-                          coords: item.geometry.coordinates,
-                          isPaid: item.properties.isPaidZone,
-                          isElevator: !!item.properties.isElevator,
-                          levels: item.properties.levels
-                        });
-                        if (item.properties.isElevator) {
-                          setActiveElevator({
-                            name: item.properties.name,
-                            coords: item.geometry.coordinates,
-                            levels: item.properties.levels,
-                            isPaid: item.properties.isPaidZone
-                          });
-                        }
-                      }
-                      setIsFlipped(false);
-                    }}
-                    style={{
-                      background: '#1e293b', padding: '8px 12px', borderRadius: '12px',
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer',
-                      borderLeft: `4px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                      <span className={`list-icon-badge ${getPinSemanticClass(item)}`}>
-                        <FacilityIcon facility={item.properties} size={16} />
-                      </span>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 'bold', fontSize: '0.86rem' }}>{item.properties.name}</div>
-                        <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                          {item.properties.kind} • {item.properties.isPaidZone ? 'IC Paid Zone' : 'Free Zone'}
-                          {accessTag ? ` • ${stripEmojiPrefix(accessTag.label)}` : ''}
+            {/* Scope Toggle: Current Floor vs All Floors & Exits (Multi-Floor Routing) */}
+            <div className="directory-scope-tabs">
+              <button
+                className={`dir-scope-tab ${directoryScope === 'all' ? 'active' : ''}`}
+                onClick={() => setDirectoryScope('all')}
+              >
+                <FacilityIcon iconKey="layers" size={12} strokeWidth={2.2} />
+                <span>All Floors &amp; Exits ({allFloorsDestinations.length})</span>
+              </button>
+              <button
+                className={`dir-scope-tab ${directoryScope === 'floor' ? 'active' : ''}`}
+                onClick={() => setDirectoryScope('floor')}
+              >
+                <FacilityIcon iconKey="list" size={12} strokeWidth={2.2} />
+                <span>{formatFloor(selectedFloor)} Only ({floorChecklist.length})</span>
+              </button>
+            </div>
+
+            <div style={{ maxHeight: '205px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {directoryScope === 'all' ? (
+                allFloorsDestinations.map((dest) => {
+                  const needsLift = selectedFloor !== 'ALL' && dest.floor !== selectedFloor;
+                  return (
+                    <div
+                      key={dest.id}
+                      onClick={() => startMultiFloorRoute(dest)}
+                      style={{
+                        background: '#1e293b', padding: '8px 12px', borderRadius: '12px',
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', cursor: 'pointer',
+                        borderLeft: `4px solid ${getFloorColor(dest.floor)}`
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <span className={`list-icon-badge ${dest.isExit ? 'pin-exit-list' : dest.semanticClass}`}>
+                          <FacilityIcon iconKey={dest.iconKey} size={16} />
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 'bold', fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span>{dest.name}</span>
+                            <span className="dir-floor-chip" style={{ background: getFloorColor(dest.floor) }}>
+                              {formatFloor(dest.floor)}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.71rem', color: '#94a3b8' }}>
+                            {dest.kind} • {dest.isPaid ? 'IC Paid Zone' : 'Free Zone'}
+                          </div>
                         </div>
                       </div>
+                      <span className={`dir-route-cta ${needsLift ? 'multi' : ''}`}>
+                        {needsLift && <FacilityIcon iconKey="elevator" size={12} strokeWidth={2.3} />}
+                        <span>{needsLift ? 'Lift Route' : 'Route'}</span>
+                        <FacilityIcon iconKey="arrowRight" size={12} strokeWidth={2.4} />
+                      </span>
                     </div>
-                    <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <span>Route</span>
-                      <FacilityIcon iconKey="arrowRight" size={13} strokeWidth={2.4} />
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })
+              ) : (
+                floorChecklist.map((item) => {
+                  const accessTag = item.properties.isElevator ? getElevatorStreetAccess(item.properties.levels) : null;
+                  return (
+                    <div
+                      key={item.properties.id}
+                      onClick={() => {
+                        setMultiFloorPlan(null);
+                        if (item.geometry.type === 'Point') {
+                          setTargetDest({
+                            name: item.properties.name,
+                            icon: item.properties.icon || '🛗',
+                            iconKey: resolveIconKey(item.properties),
+                            coords: item.geometry.coordinates,
+                            isPaid: item.properties.isPaidZone,
+                            isElevator: !!item.properties.isElevator,
+                            levels: item.properties.levels
+                          });
+                          if (item.properties.isElevator) {
+                            setActiveElevator({
+                              name: item.properties.name,
+                              coords: item.geometry.coordinates,
+                              levels: item.properties.levels,
+                              isPaid: item.properties.isPaidZone
+                            });
+                          }
+                        }
+                        setIsFlipped(false);
+                      }}
+                      style={{
+                        background: '#1e293b', padding: '8px 12px', borderRadius: '12px',
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer',
+                        borderLeft: `4px solid ${getFloorColor(selectedFloor === 'ALL' ? '0' : selectedFloor)}`
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <span className={`list-icon-badge ${getPinSemanticClass(item)}`}>
+                          <FacilityIcon facility={item.properties} size={16} />
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 'bold', fontSize: '0.86rem' }}>{item.properties.name}</div>
+                          <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                            {item.properties.kind} • {item.properties.isPaidZone ? 'IC Paid Zone' : 'Free Zone'}
+                            {accessTag ? ` • ${stripEmojiPrefix(accessTag.label)}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <span>Route</span>
+                        <FacilityIcon iconKey="arrowRight" size={13} strokeWidth={2.4} />
+                      </span>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         )}
