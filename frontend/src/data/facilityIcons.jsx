@@ -51,7 +51,7 @@ const SVG_PATHS = {
     <path d="M20.2 3.8c-6.2 0-12.4 3.1-14.6 10.6-.9 2.9 1.3 4.8 3.9 4.8 7.5-2.2 10.7-8.4 10.7-15.4z" fill="currentColor" fill-opacity="0.22" />
     <path d="M4.8 20.2c3.3-3.9 7.1-7.6 11.5-11.2" />
   `,
-  // Clean geometric warning triangle for crowded bottlenecks
+  // Geometric warning triangle for crowded bottlenecks & delays
   crowded: `
     <path d="M12 3.4L2.8 19.6h18.4L12 3.4z" fill="currentColor" fill-opacity="0.22" />
     <path d="M12 9.4v4.8" />
@@ -69,7 +69,12 @@ const SVG_PATHS = {
     <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" />
     <polygon points="16.2,7.8 13.5,13.5 7.8,16.2 10.5,10.5" fill="currentColor" stroke="none" />
   `,
-  // Rolling carry-on suitcase for Big Bag loadout
+  // Compass / Heads-Up indicator
+  compass: `
+    <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" />
+    <polygon points="15.8,8.2 13.6,13.6 8.2,15.8 10.4,10.4" fill="currentColor" stroke="none" />
+  `,
+  // Rolling carry-on suitcase for Big Bag
   luggage: `
     <rect x="6" y="7.2" width="12" height="12.6" rx="2.4" fill="currentColor" fill-opacity="0.18" />
     <path d="M9.2 7.2V4.8a1.2 1.2 0 0 1 1.2-1.2h3.2a1.2 1.2 0 0 1 1.2 1.2v2.4" />
@@ -85,11 +90,11 @@ const SVG_PATHS = {
     <path d="M10.2 10.6h4" />
     <path d="M13.6 16.5a4.6 4.6 0 1 1-5.8-4.4" />
   `,
-  // Crisp checkmark for active filter chips
+  // Sharp checkmark for active filter chips
   check: `
     <path d="M4.5 12.5l4.8 4.8L19.5 7" />
   `,
-  // Clean reset loop arrow
+  // Simple reset loop arrow
   reset: `
     <path d="M4.2 12a7.8 7.8 0 1 1 2.3 5.5" />
     <path d="M4.2 7.2V12H9" />
@@ -100,7 +105,7 @@ const SVG_PATHS = {
     <path d="M14.5 7.5L19.5 12l-5 4.5" />
     <path d="M9 12h10.5" />
   `,
-  // Sleek Shinkansen bullet train nose profile
+  // Modern Shinkansen bullet train nose profile
   shinkansen: `
     <path d="M3 16.5h15.2c2.1 0 3.3-1.2 3.3-2.6 0-1.6-1.9-3.7-5.1-5.1L11.8 7H3v9.5z" fill="currentColor" fill-opacity="0.2" />
     <path d="M3 12.5h12.5" />
@@ -153,7 +158,7 @@ const SVG_PATHS = {
     <path d="M12 20.5s6.5-5.2 6.5-10.2a6.5 6.5 0 1 0-13 0c0 5 6.5 10.2 6.5 10.2z" fill="currentColor" fill-opacity="0.2" />
     <circle cx="12" cy="10.2" r="2.2" fill="currentColor" stroke="none" />
   `,
-  // Geometric directional arrows for side signs
+  // Geometric directional arrows
   arrowLeft: `
     <path d="M19 12H5.5" />
     <path d="M11 6.5L5.5 12 11 17.5" />
@@ -161,6 +166,64 @@ const SVG_PATHS = {
   arrowRight: `
     <path d="M5 12h13.5" />
     <path d="M13 6.5L18.5 12 13 17.5" />
+  `,
+  // Rotatable pointer arrow for Edge Magnets (points right at 0deg)
+  navArrow: `
+    <polygon points="4,5 20,12 4,19 8.2,12" fill="currentColor" stroke="none" />
+  `,
+  // Vertical floor & collapse chevrons
+  chevronUp: `
+    <path d="M6.5 14.5L12 9l5.5 5.5" />
+  `,
+  chevronDown: `
+    <path d="M6.5 9.5L12 15l5.5-5.5" />
+  `,
+  // HUD Search magnifying glass
+  search: `
+    <circle cx="11" cy="11" r="6.8" fill="currentColor" fill-opacity="0.12" />
+    <path d="M16.2 16.2L20.5 20.5" />
+  `,
+  // Live ODPT Intel bar-chart icon
+  intel: `
+    <path d="M4.5 19.5V13.5" />
+    <path d="M9.5 19.5V8.5" />
+    <path d="M14.5 19.5V11.5" />
+    <path d="M19.5 19.5V5.5" />
+  `,
+  // Floor checklist / directory list icon
+  list: `
+    <path d="M8.5 6.5h11" />
+    <path d="M8.5 12h11" />
+    <path d="M8.5 17.5h11" />
+    <circle cx="4.8" cy="6.5" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="4.8" cy="12" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="4.8" cy="17.5" r="1.15" fill="currentColor" stroke="none" />
+  `,
+  // Calm Zen concentric ripple emblem
+  zen: `
+    <circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.12" />
+    <circle cx="12" cy="12" r="4.5" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+  `,
+  // Map signage / labels toggle tag
+  tag: `
+    <path d="M11.5 4.5H5.5a1 1 0 0 0-1 1v6l8.2 8.2a1.5 1.5 0 0 0 2.1 0l4.9-4.9a1.5 1.5 0 0 0 0-2.1L11.5 4.5z" fill="currentColor" fill-opacity="0.18" />
+    <circle cx="8.2" cy="8.2" r="1.2" fill="currentColor" stroke="none" />
+  `,
+  // Hub star
+  star: `
+    <polygon points="12,3.5 14.7,9 20.8,9.8 16.4,14.1 17.5,20.2 12,17.2 6.5,20.2 7.6,14.1 3.2,9.8 9.3,9" fill="currentColor" fill-opacity="0.24" />
+  `,
+  // Clear close X
+  close: `
+    <path d="M6.5 6.5l11 11" />
+    <path d="M17.5 6.5l-11 11" />
+  `,
+  // Stacked 3D map layers badge
+  layers: `
+    <polygon points="12,4 20.5,8.5 12,13 3.5,8.5" fill="currentColor" fill-opacity="0.2" />
+    <path d="M3.5 12.8L12 17.3l8.5-4.5" />
+    <path d="M3.5 16.8L12 21.3l8.5-4.5" />
   `,
   // Zoomed-out cluster icon
   cluster: `
@@ -182,7 +245,7 @@ export const HUD_ICON_MAP = {
 };
 
 export const stripEmojiPrefix = (text = '') =>
-  text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\u2600-\u27BF\s]+/gu, '').trim() || text;
+  text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\u2600-\u27BF\u2139\s]+/gu, '').trim() || text;
 
 export const resolveIconKey = (item = {}) => {
   if (!item) return 'elevator';

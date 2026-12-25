@@ -104,9 +104,8 @@ export default function StationMap() {
   const lmPeekTimerRef = useRef(null);
 
   const { data } = useOverpassStation(station);
-  const { data: stationDetail } = useStationCongestion(station,selectedOperator);
-
-const { data: allOdptStations = [] } = useAllOdptStations();
+  const { data: stationDetail } = useStationCongestion(station, selectedOperator);
+  const { data: allOdptStations = [] } = useAllOdptStations();
   const { data: odptOperators = [] } = useOdptOperators();
 
   // Auto-collapse bottom controls to Peek Mode whenever an active route starts
@@ -170,7 +169,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
   const handleSetLandmarkAsHere = (lm) => {
     if (lmPeekTimerRef.current) clearTimeout(lmPeekTimerRef.current);
     setStartSpot({
-      name: `${lm.icon} ${lm.ja} (${lm.label})`,
+      name: `${lm.ja} (${lm.label})`,
       coords: lm.coords,
       isPaid: !!lm.isPaid
     });
@@ -570,7 +569,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
   const handleRideElevator = (targetLvl, elev) => {
     const fromFloor = formatFloor(selectedFloor);
     const toFloor = formatFloor(targetLvl);
-    setRidingMessage(`🛗 Riding Lift: ${fromFloor} ➔ ${toFloor}...`);
+    setRidingMessage(`Riding Lift: ${fromFloor} → ${toFloor}...`);
     setIsRidingCab(true);
 
     if (mapRef.current) {
@@ -619,13 +618,13 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     setActiveFilters((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
-  const getBreathabilityDot = (lvl) => {
+  const getBreathabilityStatus = (lvl) => {
     const n = parseFloat(lvl);
     const isBusy = stationDetail?.congestion?.busy_level === 'busy';
     const hasDelay = (stationDetail?.congestion?.live_delay_minutes || 0) > 0;
-    if (n === -1 && (isBusy || hasDelay)) return '🔴';
-    if (n === 0 && isBusy) return '🟡';
-    return '🟢';
+    if (n === -1 && (isBusy || hasDelay)) return 'busy';
+    if (n === 0 && isBusy) return 'normal';
+    return 'quiet';
   };
 
   // Initialize MapLibre + deck.gl 3D overlay
@@ -728,7 +727,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
 
       if (picked && !picked.isGhost && !picked.isSlab && picked.name) {
         setStartSpot({
-          name: picked.name,
+          name: stripEmojiPrefix(picked.name),
           coords: tappedCoords,
           isPaid: !!picked.isPaid
         });
@@ -1062,7 +1061,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     };
   }, [activeRoutePoints, deckPolygons, deckOsmCorridors, isZenMode, selectedFloor, loadoutMode]);
 
-  // Render MapLibre Markers (Exits, Semantic Safety Pins + Micro-Dots, Wide IC Gate, Blue Puck)
+  // Render MapLibre Markers (JIS Exit Badges, Smart Clustered Facility Pins, Wide IC Gate, Blue Puck)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1124,7 +1123,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       el.style.opacity = isDimmed ? '0.22' : '1';
       el.style.pointerEvents = isStrictBlocked ? 'none' : 'auto';
       el.title = streetAccess
-        ? `${fac.properties.name} • ${streetAccess.label} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
+        ? `${fac.properties.name} • ${stripEmojiPrefix(streetAccess.label)} (${fac.properties.isPaidZone ? 'Paid Zone' : 'Free Zone'})`
         : `${fac.properties.name}${isEscalator ? ' (Caution: Fold Stroller)' : ''}`;
 
       const iconSvg = getFacilitySvgMarkup(
@@ -1222,7 +1221,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       const gateWrapper = document.createElement('div');
       gateWrapper.style.zIndex = '8000';
       gateWrapper.style.pointerEvents = 'none';
-      gateWrapper.innerHTML = '<div class="wide-ic-gate-badge">Wide Stroller IC Gate</div>';
+      gateWrapper.innerHTML = `<div class="wide-ic-gate-badge"><span class="inline-svg-icon" style="width:13px;height:13px;">${getFacilitySvgMarkup('gate', 13, 2.1)}</span><span>Wide Stroller IC Gate</span></div>`;
       const m = new maplibregl.Marker({ element: gateWrapper, draggable: false })
         .setLngLat(icGateCrossCoord)
         .addTo(map);
@@ -1240,7 +1239,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         : `<span class="zone-pill-mini free">FREE</span>`;
 
       puckEl.innerHTML = `
-        ${isPeekingPuck ? `<div class="ghost-peek-bubble"><span>${startSpot.name}</span>${zoneBadge}</div>` : ''}
+        ${isPeekingPuck ? `<div class="ghost-peek-bubble"><span>${stripEmojiPrefix(startSpot.name)}</span>${zoneBadge}</div>` : ''}
         <div class="apple-puck-halo"></div>
         <div class="apple-puck-dot"></div>
       `;
@@ -1314,8 +1313,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
           ...s,
           x: clampedX,
           y: clampedY,
-          isLeft,
-          displayText: isLeft ? `⬅ ${s.label} • ${s.ja}` : `${s.label} • ${s.ja} ➡`
+          isLeft
         });
       });
     }
@@ -1413,7 +1411,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     const placedRooms = [];
     if (showLabels && !isZenMode && selectedFloor !== 'ALL' && !activeFloorUsesOsm && zoom >= 16.65) {
       roomLabels.forEach((lbl) => {
-        if (startSpot?.name === lbl.name) return;
+        if (startSpot?.name === lbl.name || startSpot?.name === stripEmojiPrefix(lbl.name)) return;
         const anchor = projectPt(lbl.coords[0], lbl.coords[1]);
         const ax = anchor.x;
         const ay = anchor.y;
@@ -1463,14 +1461,15 @@ const { data: allOdptStations = [] } = useAllOdptStations();
     const maxX = Math.max(minX + 60, rightSafeEdge - (isNarrow ? 64 : 74));
     const hasTallTopHud = Boolean(targetDest || activeElevator);
     const minY = hasTallTopHud ? (isNarrow ? 212 : 196) : 118;
-   const bottomReserve = isHubCollapsed ? (isNarrow ? 148 : 134) : (isNarrow ? 275 : 242);
+    const bottomReserve = isHubCollapsed ? (isNarrow ? 148 : 134) : (isNarrow ? 275 : 242);
     const maxY = Math.max(minY + 60, h - bottomReserve);
 
     const candidateTargets = [];
     if (targetDest) {
       candidateTargets.push({
         id: 'magnet-dest',
-        label: `${targetDest.icon || '📍'} ${targetDest.name}`,
+        label: stripEmojiPrefix(targetDest.name),
+        iconKey: resolveIconKey(targetDest),
         coords: targetDest.coords,
         isDest: true
       });
@@ -1479,7 +1478,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       exitBadges.forEach((ex) => {
         candidateTargets.push({
           id: `magnet-${ex.id}`,
-          label: ex.text,
+          label: stripEmojiPrefix(ex.text),
+          iconKey: 'exit',
           coords: ex.coords,
           isDest: false
         });
@@ -1511,7 +1511,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       let my = cy + dy * t;
       const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
       const shortLabel = item.label.length > 20 ? `${item.label.slice(0, 19)}…` : item.label;
-      const wBox = Math.min(172, Math.max(110, shortLabel.length * 6.2 + 52));
+      const wBox = Math.min(182, Math.max(115, shortLabel.length * 6.2 + 64));
       const hBox = 30;
 
       for (let tries = 0; tries < 5; tries++) {
@@ -1529,6 +1529,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       magnets.push({
         id: item.id,
         label: shortLabel,
+        iconKey: item.iconKey,
         coords: item.coords,
         distM: item.distM,
         isDest: item.isDest,
@@ -1571,10 +1572,10 @@ const { data: allOdptStations = [] } = useAllOdptStations();
       const msg = s.text || s.status || '';
       return msg && !msg.includes('平常') && !/normal/i.test(msg);
     }) || stationDetail?.service_status?.[0];
-  const translatedLineAlert = translateOdptStatus(
-    firstStatus?.text || firstStatus?.status,
-    firstStatus?.railway
+  const translatedLineAlert = stripEmojiPrefix(
+    translateOdptStatus(firstStatus?.text || firstStatus?.status, firstStatus?.railway)
   );
+  const hasLiveDelay = Boolean(stationDetail?.congestion?.live_delay_minutes);
 
   const activeLoadoutObj = LOADOUT_MODES.find((m) => m.id === loadoutMode);
   const activeElevStreetAccess = activeElevator ? getElevatorStreetAccess(activeElevator.levels) : null;
@@ -1625,7 +1626,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
           }
         }}
       >
-        {isHeadsUp ? '🧭 Heads-Up ON' : '🧭 Heads-Up'}
+        <FacilityIcon iconKey="compass" size={13} strokeWidth={2.1} />
+        <span>{isHeadsUp ? 'Heads-Up ON' : 'Heads-Up'}</span>
       </button>
 
       {/* Compact vertical floor selector along the right edge of the screen */}
@@ -1642,6 +1644,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         {floorsToDisplay.map((lvl) => {
           const isCurrent = selectedFloor === lvl;
           const liftServes = activeElevator?.levels?.includes(lvl);
+          const flowStatus = getBreathabilityStatus(lvl);
           return (
             <button
               key={`ladder-${lvl}`}
@@ -1651,7 +1654,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
               onClick={() => setSelectedFloor(lvl)}
             >
               <span className="depth-rung-top">
-                {formatFloor(lvl)} {getBreathabilityDot(lvl)}
+                <span>{formatFloor(lvl)}</span>
+                <span className={`status-dot ${flowStatus}`} aria-hidden="true" />
               </span>
               <span className="depth-rung-meters">{getFloorDepthLabel(lvl)}</span>
             </button>
@@ -1690,27 +1694,21 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 boxShadow: '0 0 8px #38bdf8'
               }} />
               <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <span style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700, display: 'block', lineHeight: 1.1 }}>
-                  YOU ARE HERE • {STATIONS[station].name.toUpperCase()} {formatFloor(selectedFloor)} ({getFloorDepthLabel(selectedFloor === 'ALL' ? '0' : selectedFloor)}) • {activeFloorUsesOsm ? '🗺️ OSM 3D' : '📐 BLUEPRINT'}
+                <span style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px', lineHeight: 1.15 }}>
+                  <span>YOU ARE HERE • {STATIONS[station].name.toUpperCase()} {formatFloor(selectedFloor)} ({getFloorDepthLabel(selectedFloor === 'ALL' ? '0' : selectedFloor)})</span>
+                  <span className="hud-layer-chip">
+                    <FacilityIcon iconKey="layers" size={10} strokeWidth={2.2} />
+                    {activeFloorUsesOsm ? 'OSM 3D' : 'BLUEPRINT'}
+                  </span>
                 </span>
-                <span style={{ fontSize: '0.96rem', fontWeight: 900, letterSpacing: '0.2px' }}>
-                  {startSpot.name}
+                <span style={{ fontSize: '0.96rem', fontWeight: 900, letterSpacing: '0.2px', display: 'block' }}>
+                  {stripEmojiPrefix(startSpot.name)}
                 </span>
               </div>
             </div>
 
-            <span style={{
-              background: startSpot.isPaid ? '#be185d' : '#059669',
-              color: '#ffffff',
-              padding: '5px 10px',
-              borderRadius: '999px',
-              fontSize: '0.74rem',
-              fontWeight: 900,
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-              border: '1px solid rgba(255,255,255,0.35)'
-            }}>
-              {startSpot.isPaid ? '🎟️ Paid Zone' : '🆓 Free Zone'}
+            <span className={`top-hud-zone-pill ${startSpot.isPaid ? 'paid' : 'free'}`}>
+              {startSpot.isPaid ? 'IC PAID' : 'FREE ZONE'}
             </span>
           </div>
         )}
@@ -1725,7 +1723,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
           >
             {isZenMode ? (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <FacilityIcon iconKey="oasis" size={14} />
+                <FacilityIcon iconKey="zen" size={14} />
                 Zen Calm View • Step-Free &amp; Quiet Oases Highlighted (Tap to exit)
               </span>
             ) : (
@@ -1750,17 +1748,23 @@ const { data: allOdptStations = [] } = useAllOdptStations();
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                ➔ <FacilityIcon facility={targetDest} size={15} /> {targetDest.name}
-                {startSpot.isPaid !== targetDest.isPaid ? ' • Crosses Wide IC Gate' : ''}
+                <FacilityIcon iconKey="arrowRight" size={14} strokeWidth={2.4} />
+                <FacilityIcon facility={targetDest} size={15} />
+                <span>{stripEmojiPrefix(targetDest.name)}</span>
+                {startSpot.isPaid !== targetDest.isPaid && (
+                  <span className="zone-pill-mini paid">CROSSES IC GATE</span>
+                )}
               </span>
-              <span style={{ background: 'rgba(15,23,42,0.45)', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem' }}>
-                ✕ Clear
+              <span className="hud-inline-clear">
+                <FacilityIcon iconKey="close" size={11} strokeWidth={2.4} />
+                <span>Clear</span>
               </span>
             </div>
 
             {headingSummary && (
-              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fef08a' }}>
-                🧭 {headingSummary}
+              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fef08a', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <FacilityIcon iconKey="compass" size={13} strokeWidth={2.1} />
+                <span>{stripEmojiPrefix(headingSummary)}</span>
               </div>
             )}
 
@@ -1768,8 +1772,12 @@ const { data: allOdptStations = [] } = useAllOdptStations();
               <div style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.96, display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
                 <span style={{ color: '#e0f2fe' }}>Overhead signs:</span>
                 {routeBreadcrumbs.map((lm, i) => (
-                  <span key={lm.id}>
-                    {lm.icon} <strong style={{ color: '#fef08a' }}>{lm.ja}</strong> ({lm.label}){i < routeBreadcrumbs.length - 1 ? ' ➔' : ''}
+                  <span key={lm.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <FacilityIcon iconKey={resolveLandmarkIconKey(lm)} size={12} strokeWidth={2.1} />
+                    <strong style={{ color: '#fef08a' }}>{lm.ja}</strong> ({lm.label})
+                    {i < routeBreadcrumbs.length - 1 && (
+                      <FacilityIcon iconKey="arrowRight" size={11} strokeWidth={2.4} style={{ opacity: 0.85 }} />
+                    )}
                   </span>
                 ))}
               </div>
@@ -1784,29 +1792,38 @@ const { data: allOdptStations = [] } = useAllOdptStations();
             boxShadow: '0 8px 24px rgba(0,0,0,0.75)', width: '100%'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8' }}>
-                🛗 {activeElevator.name} ({activeElevator.isPaid ? '🎟️ Paid' : '🆓 Free'})
+              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <FacilityIcon iconKey="elevator" size={15} strokeWidth={2.2} />
+                <span>{activeElevator.name}</span>
+                <span className={`zone-pill-mini ${activeElevator.isPaid ? 'paid' : 'free'}`}>
+                  {activeElevator.isPaid ? 'IC PAID' : 'FREE'}
+                </span>
               </span>
               {activeElevStreetAccess && (
                 <span className={`street-access-badge ${activeElevStreetAccess.isDirect ? 'direct' : 'transfer'}`}>
-                  {activeElevStreetAccess.label}
+                  {stripEmojiPrefix(activeElevStreetAccess.label)}
                 </span>
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: 700 }}>Ride to:</span>
-              {activeElevator.levels.filter((l) => l !== selectedFloor).map((lvl) => (
-                <button
-                  key={lvl}
-                  onClick={() => handleRideElevator(lvl, activeElevator)}
-                  style={{
-                    background: getFloorColor(lvl), color: '#0f172a', border: 'none',
-                    padding: '4px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 900, cursor: 'pointer'
-                  }}
-                >
-                  {parseFloat(lvl) > parseFloat(selectedFloor === 'ALL' ? '0' : selectedFloor) ? '🔼' : '🔽'} {formatFloor(lvl)}
-                </button>
-              ))}
+              {activeElevator.levels.filter((l) => l !== selectedFloor).map((lvl) => {
+                const isGoingUp = parseFloat(lvl) > parseFloat(selectedFloor === 'ALL' ? '0' : selectedFloor);
+                return (
+                  <button
+                    key={lvl}
+                    onClick={() => handleRideElevator(lvl, activeElevator)}
+                    style={{
+                      background: getFloorColor(lvl), color: '#0f172a', border: 'none',
+                      padding: '4px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 900, cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', gap: '4px'
+                    }}
+                  >
+                    <FacilityIcon iconKey={isGoingUp ? 'chevronUp' : 'chevronDown'} size={13} strokeWidth={2.6} />
+                    <span>{formatFloor(lvl)}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1814,9 +1831,11 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         {ridingMessage && (
           <div style={{
             background: '#facc15', color: '#0f172a', padding: '10px 22px', borderRadius: '999px',
-            fontWeight: 900, fontSize: '0.95rem', boxShadow: '0 0 25px rgba(250, 204, 21, 0.8)'
+            fontWeight: 900, fontSize: '0.95rem', boxShadow: '0 0 25px rgba(250, 204, 21, 0.8)',
+            display: 'inline-flex', alignItems: 'center', gap: '8px'
           }}>
-            {ridingMessage}
+            <FacilityIcon iconKey="elevator" size={18} strokeWidth={2.3} />
+            <span>{ridingMessage}</span>
           </div>
         )}
       </div>
@@ -2078,8 +2097,9 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 className="edge-magnet-arrow"
                 style={{ transform: `rotate(${mag.angleDeg}deg)` }}
               >
-                ➤
+                <FacilityIcon iconKey="navArrow" size={12} />
               </span>
+              <FacilityIcon iconKey={mag.iconKey || 'exit'} size={12} strokeWidth={2.2} />
               <span>{mag.label}</span>
               <span className="edge-magnet-dist">{mag.distM}m</span>
             </button>
@@ -2095,12 +2115,20 @@ const { data: allOdptStations = [] } = useAllOdptStations();
           boxShadow: '0 -10px 30px rgba(0,0,0,0.7)', maxHeight: '70vh', overflowY: 'auto'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <strong style={{ fontSize: '1.1rem', color: '#38bdf8' }}>📊 Live ODPT Station Intel</strong>
+            <strong style={{ fontSize: '1.1rem', color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <FacilityIcon iconKey="intel" size={18} strokeWidth={2.2} />
+              <span>Live ODPT Station Intel</span>
+            </strong>
             <button
               onClick={() => setShowIntelDrawer(false)}
-              style={{ background: '#ef4444', color: 'white', border: 'none', padding: '6px 14px', borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer' }}
+              style={{
+                background: '#ef4444', color: 'white', border: 'none', padding: '6px 14px',
+                borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: '5px'
+              }}
             >
-              ✕ Close Drawer
+              <FacilityIcon iconKey="close" size={13} strokeWidth={2.4} />
+              <span>Close</span>
             </button>
           </div>
           <StationDetail
@@ -2112,13 +2140,13 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         </div>
       )}
 
-      {/* Dark Bilingual 1,300+ Station Search Model */}
+      {/* Dark Bilingual 1,300+ Station Search Modal */}
       {showSearchModal && (
         <div className="station-search-backdrop" onClick={() => setShowSearchModal(false)}>
           <div className="station-search-modal" onClick={(e) => e.stopPropagation()}>
             <div className="station-search-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
-                <span style={{ fontSize: '1rem' }}>🔍</span>
+                <FacilityIcon iconKey="search" size={16} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
                 <input
                   type="text"
                   autoFocus
@@ -2128,7 +2156,9 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                   placeholder={`Search ${allOdptStations.length.toLocaleString()} stations (English, 日本語, or operator)...`}
                 />
                 {searchQuery && (
-                  <button className="station-search-clear" onClick={() => setSearchQuery('')}>✕</button>
+                  <button className="station-search-clear" onClick={() => setSearchQuery('')} aria-label="Clear search">
+                    <FacilityIcon iconKey="close" size={14} strokeWidth={2.4} />
+                  </button>
                 )}
               </div>
               <button className="station-search-close" onClick={() => setShowSearchModal(false)}>Close</button>
@@ -2156,7 +2186,10 @@ const { data: allOdptStations = [] } = useAllOdptStations();
             {/* 3D Blueprint Hubs Quick Picks */}
             {!searchQuery && searchOpFilter === 'ALL' && (
               <div className="station-search-flagships">
-                <span className="flagship-label">⭐ 3D Flagship Hubs</span>
+                <span className="flagship-label">
+                  <FacilityIcon iconKey="star" size={12} strokeWidth={2.2} />
+                  <span>3D Flagship Hubs</span>
+                </span>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   {FLAGSHIP_KEYS.map((key) => (
                     <button
@@ -2181,7 +2214,6 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 filteredStations.map((feat) => {
                   const p = feat.properties;
                   const busy = p.busy_level || 'normal';
-                  const busyDot = busy === 'busy' ? '🔴' : busy === 'quiet' ? '🟢' : '🟡';
                   const isCurrent =
                     STATIONS[station]?.apiName?.toLowerCase() === (p.name || '').toLowerCase() &&
                     selectedOperator === p.operator;
@@ -2208,7 +2240,8 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                         </div>
                       </div>
                       <span className={`search-busy-pill ${busy}`}>
-                        {busyDot} {busy.toUpperCase()}
+                        <span className={`status-dot ${busy}`} aria-hidden="true" />
+                        <span>{busy.toUpperCase()}</span>
                       </span>
                     </button>
                   );
@@ -2229,10 +2262,13 @@ const { data: allOdptStations = [] } = useAllOdptStations();
               aria-expanded={!isHubCollapsed}
             >
               <span className="hub-grab-bar" />
-              <span>
-                {isHubCollapsed
-                  ? '⌃ Controls, Filters & Hubs'
-                  : '⌄ Slide Down for Full 3D Map'}
+              <span className="hub-collapse-label">
+                <FacilityIcon iconKey={isHubCollapsed ? 'chevronUp' : 'chevronDown'} size={13} strokeWidth={2.4} />
+                <span>
+                  {isHubCollapsed
+                    ? 'Controls, Filters & Hubs'
+                    : 'Slide Down for Full 3D Map'}
+                </span>
               </span>
             </button>
 
@@ -2242,7 +2278,7 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 className="congestion-banner"
                 onClick={() => setExpandAlertText((prev) => !prev)}
                 style={{
-                  background: stationDetail.congestion?.live_delay_minutes ? '#dc2626' : '#0f172a',
+                  background: hasLiveDelay ? '#dc2626' : '#0f172a',
                   color: 'white',
                   padding: isHubCollapsed ? '6px 10px' : '7px 12px',
                   borderRadius: '12px',
@@ -2252,11 +2288,18 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span
-                    className={`odpt-alert-text ${expandAlertText ? 'expanded' : isHubCollapsed ? 'single-line' : 'two-line'}`}
-                    title={translatedLineAlert}
-                  >
-                    {translatedLineAlert}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                    {hasLiveDelay ? (
+                      <FacilityIcon iconKey="crowded" size={14} strokeWidth={2.2} style={{ color: '#fef08a' }} />
+                    ) : (
+                      <span className="status-dot quiet" aria-hidden="true" />
+                    )}
+                    <span
+                      className={`odpt-alert-text ${expandAlertText ? 'expanded' : isHubCollapsed ? 'single-line' : 'two-line'}`}
+                      title={translatedLineAlert}
+                    >
+                      {translatedLineAlert}
+                    </span>
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                     {!isHubCollapsed && (STATIONS[station].operators || []).length > 1 &&
@@ -2282,18 +2325,27 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                         </button>
                       ))}
                     <span className={`data-source-badge ${stationDetail.isLive ? 'live' : 'demo'}`}>
-                      {stationDetail.isLive ? '● LIVE ODPT' : '○ DEMO'}
+                      <span className={`status-dot ${stationDetail.isLive ? 'quiet' : 'muted'}`} aria-hidden="true" />
+                      <span>{stationDetail.isLive ? 'LIVE ODPT' : 'DEMO'}</span>
                     </span>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '3px', opacity: 0.94 }}>
-                  <span style={{ fontSize: '0.73rem' }}>
-                    {stationDetail.congestion?.live_delay_minutes
-                      ? `⚠️ +${stationDetail.congestion.live_delay_minutes}m Delay`
-                      : `🟢 Smooth Flow (${(stationDetail.congestion?.busy_level || 'normal').toUpperCase()})`}
+                  <span style={{ fontSize: '0.73rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    {hasLiveDelay ? (
+                      <>
+                        <FacilityIcon iconKey="crowded" size={12} strokeWidth={2.2} style={{ color: '#fef08a' }} />
+                        <span>+{stationDetail.congestion.live_delay_minutes}m Delay</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="status-dot quiet" aria-hidden="true" />
+                        <span>Smooth Flow ({(stationDetail.congestion?.busy_level || 'normal').toUpperCase()})</span>
+                      </>
+                    )}
                   </span>
-                  {stationDetail.congestion?.live_delay_minutes ? (
+                  {hasLiveDelay ? (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -2313,14 +2365,25 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                         fontSize: '0.69rem',
                         fontWeight: 900,
                         cursor: 'pointer',
-                        flexShrink: 0
+                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
                       }}
                     >
-                      🌿 1F Oasis Escape
+                      <FacilityIcon iconKey="oasis" size={12} strokeWidth={2.2} />
+                      <span>1F Oasis Escape</span>
                     </button>
                   ) : (
-                    <span style={{ fontSize: '0.68rem', opacity: 0.78 }}>
-                      {expandAlertText ? '▲ Less' : 'Tap for details'}
+                    <span style={{ fontSize: '0.68rem', opacity: 0.78, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                      {expandAlertText ? (
+                        <>
+                          <FacilityIcon iconKey="chevronUp" size={11} strokeWidth={2.4} />
+                          <span>Less</span>
+                        </>
+                      ) : (
+                        'Tap for details'
+                      )}
                     </span>
                   )}
                 </div>
@@ -2333,26 +2396,28 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 className="station-search-trigger"
                 onClick={() => setShowSearchModal(true)}
               >
-                <span>🔍</span>
+                <FacilityIcon iconKey="search" size={14} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
                 <span className="search-trigger-text">
                   {STATIONS[station].name} ({selectedOperator}) — Search {allOdptStations.length.toLocaleString()} stations
                 </span>
-                <span className="search-trigger-caret">⌄</span>
+                <FacilityIcon iconKey="chevronDown" size={13} strokeWidth={2.4} style={{ color: '#94a3b8' }} />
               </button>
               <button
                 onClick={() => setShowIntelDrawer(true)}
-                className="station-pill"
-                style={{ background: '#0ea5e9', flexShrink: 0 }}
+                className="station-pill hud-btn-inline"
+                style={{ background: '#0ea5e9', color: '#ffffff', flexShrink: 0 }}
               >
-                📊 Intel
+                <FacilityIcon iconKey="intel" size={13} strokeWidth={2.2} />
+                <span>Intel</span>
               </button>
               {isHubCollapsed && (
                 <button
                   onClick={() => setIsFlipped(true)}
-                  className="station-pill"
-                  style={{ background: '#3b82f6', flexShrink: 0 }}
+                  className="station-pill hud-btn-inline"
+                  style={{ background: '#3b82f6', color: '#ffffff', flexShrink: 0 }}
                 >
-                  📋 {formatFloor(selectedFloor)} ({floorChecklist.length})
+                  <FacilityIcon iconKey="list" size={13} strokeWidth={2.2} />
+                  <span>{formatFloor(selectedFloor)} ({floorChecklist.length})</span>
                 </button>
               )}
             </div>
@@ -2409,18 +2474,21 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button onClick={() => setIsZenMode(!isZenMode)} className={`zen-toggle-btn ${isZenMode ? 'active' : ''}`} style={{ flex: 1 }}>
-                    {isZenMode ? '🌐 Exit Zen' : '🧘 Zen'}
+                  <button onClick={() => setIsZenMode(!isZenMode)} className={`zen-toggle-btn hud-btn-inline ${isZenMode ? 'active' : ''}`} style={{ flex: 1 }}>
+                    <FacilityIcon iconKey="zen" size={14} strokeWidth={2.2} />
+                    <span>{isZenMode ? 'Exit Zen' : 'Zen'}</span>
                   </button>
                   <button
                     onClick={() => setShowLabels(!showLabels)}
-                    className="zen-toggle-btn"
+                    className="zen-toggle-btn hud-btn-inline"
                     style={{ flex: 1, background: showLabels ? '#0d9488' : '#334155' }}
                   >
-                    {showLabels ? '🏷️ Signs: ON' : '🏷️ Signs: OFF'}
+                    <FacilityIcon iconKey="tag" size={14} strokeWidth={2.1} />
+                    <span>{showLabels ? 'Signs: ON' : 'Signs: OFF'}</span>
                   </button>
-                  <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn" style={{ flex: 1.2, background: '#3b82f6' }}>
-                    📋 {formatFloor(selectedFloor)} List ({floorChecklist.length})
+                  <button onClick={() => setIsFlipped(true)} className="zen-toggle-btn hud-btn-inline" style={{ flex: 1.2, background: '#3b82f6' }}>
+                    <FacilityIcon iconKey="list" size={14} strokeWidth={2.2} />
+                    <span>{formatFloor(selectedFloor)} List ({floorChecklist.length})</span>
                   </button>
                 </div>
               </>
@@ -2429,14 +2497,17 @@ const { data: allOdptStations = [] } = useAllOdptStations();
         ) : (
           <div className="facility-flip-side" style={{ color: 'white' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <strong style={{ fontSize: '1rem' }}>
-                📍 {STATIONS[station].name} — {formatFloor(selectedFloor)} ({floorChecklist.length})
+              <strong style={{ fontSize: '1rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <FacilityIcon iconKey="landmark" size={16} strokeWidth={2.2} style={{ color: '#38bdf8' }} />
+                <span>{STATIONS[station].name} — {formatFloor(selectedFloor)} ({floorChecklist.length})</span>
               </strong>
               <button
                 onClick={() => setIsFlipped(false)}
+                className="hud-btn-inline"
                 style={{ background: '#334155', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '999px', fontWeight: 'bold', cursor: 'pointer' }}
               >
-                ↩ Back to 3D Map
+                <FacilityIcon iconKey="arrowLeft" size={13} strokeWidth={2.4} />
+                <span>Back to 3D Map</span>
               </button>
             </div>
 
@@ -2481,11 +2552,14 @@ const { data: allOdptStations = [] } = useAllOdptStations();
                         <div style={{ fontWeight: 'bold', fontSize: '0.86rem' }}>{item.properties.name}</div>
                         <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
                           {item.properties.kind} • {item.properties.isPaidZone ? 'IC Paid Zone' : 'Free Zone'}
-                          {accessTag ? ` • ${accessTag.label}` : ''}
+                          {accessTag ? ` • ${stripEmojiPrefix(accessTag.label)}` : ''}
                         </div>
                       </div>
                     </div>
-                    <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap' }}>Route →</span>
+                    <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 'bold', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span>Route</span>
+                      <FacilityIcon iconKey="arrowRight" size={13} strokeWidth={2.4} />
+                    </span>
                   </div>
                 );
               })}
